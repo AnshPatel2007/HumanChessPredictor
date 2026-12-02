@@ -46,8 +46,8 @@ Work-package checklist
 │ 03  │ Phase 0A v3 patch +        │ 01, 02     │ Done            │ v3-live-0A  │
 │     │ acceptance                 │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│     │ Game-day runbook (per      │            │ ☐ G8 ☐ G9 ☐ G10 │             │
-│ 04  │ game)                      │ 03         │  ☐ G11 ☐ G12 ☐  │             │
+│     │ Game-day runbook (per      │            │ ☐ G8 ☐ G9 ☐ G10 │ Runbook     │
+│ 04  │ game)                      │ 03         │  ☐ G11 ☐ G12 ☐  │ ready       │
 │     │                            │            │ G13 ☐ G14 ☐ TB  │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │     │ cp4 skeleton, common       │            │                 │             │
@@ -227,6 +227,12 @@ Results log (append-only)
     and requires administrator privileges on this host. Native API verification
     substituted for that listing. Logs and hashes are in
     `data/v4/runs/wp03_v3_smoke/20261202T230031_347509Z/run.json`.
+- 2026-12-02 17:04 CST [23:04 UTC], WP-04 preparation complete. Added
+  `docs/v4/V3_RUNBOOK.md` (SHA-256
+  `98c18e9172f99bf1a59390b8e8949cd0756b9726366de71a4f9d47b82e68d36c`) using FIDE's schedule and the Lichess broadcast round
+  list, which agree on the seven remaining classical dates and start times.
+  Both PowerShell blocks parsed, and the read-only Game 8 preflight passed.
+  Actual game-day operation and postgame scoring remain future events.
 
 ### WP-00 code map
 
