@@ -82,8 +82,9 @@ def build_game(game, dsc, engines, executor, nodes):
         board = pos.board
         legal = sorted(board.legal_moves, key=lambda move: move.uci())
         moves = [move.uci() for move in legal]
+        # The history model uses every available prior board in this mode, including at ply zero.
         pred = dsc.predict(board, rating_system="fide", time_control="classical", venue="otb",
-                           use_history=True, **ratings)
+                           use_history=None, **ratings)
         prior = probabilities(pred.moves)
         if set(prior) != set(moves):
             raise ValueError("DSC did not predict the full legal set")
@@ -143,7 +144,7 @@ def settings(config, games, run):
         "weights": WEIGHTS_SHA256, "engine_sha256": config["stockfish_sha256"], "engine": ENGINE_SETTINGS,
         "new_game_per_position": True, "nodes": config["nodes"], "multipv": 5,
         "dsc_weights": config["dsc_weights_sha256"], "dsc_config": sha256_file(dsc_config),
-        "dsc_precision": "fp32", "torch": config["torch_version"], "seed": SEED,
+        "dsc_precision": "fp32", "dsc_use_history": None, "torch": config["torch_version"], "seed": SEED,
         "legacy_input_sha256": config["input_sha256"],
         "games": {name: [g["game_id"] for g in records] for name, records in games.items()},
         "extractor_sha256": sha256_file(Path(__file__)), "chess": chess.__version__,

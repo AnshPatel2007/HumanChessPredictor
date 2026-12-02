@@ -266,6 +266,13 @@ Results log (append-only)
     ENC-0 on the original 141-game cache to reproduce the pinned coefficients.
   - The full CP4 suite passed 27 tests, including exact predictions on 20
     cached positions against the legacy scorer. G0 remains open for V1-DET.
+- 2026-12-02 17:16 CST [23:16 UTC], WP-06 first V1-DET attempt stopped at ply
+  zero. The installed DSC API rejects `use_history=True` for an empty move
+  stack. The cited smoke test only ran at ply ≥16. The frozen V1 extractor
+  passes `use_history=None`, which still uses the available full history in
+  history mode. Adopted that value for V1-DET and for future v4 call sites.
+  The failed run and its settings are retained. No completed checkpoints were
+  written by that attempt.
 
 ### WP-00 code map
 
