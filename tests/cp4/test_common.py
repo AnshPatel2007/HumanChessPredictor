@@ -9,6 +9,7 @@ from cp4.common import guard
 from cp4.common.hashing import canonical_json, sha256_file, sha256_obj
 from cp4.common.io import atomic_path, atomic_write_json, atomic_write_parquet, atomic_write_text, read_jsonl
 from cp4.common.journal import HashChainedJournal, InvalidJournal
+from cp4.common import runrec
 from cp4.common.runrec import RunRecord
 
 
@@ -137,3 +138,12 @@ def test_run_record_captures_failure_artifact_and_log(tmp_path):
     assert result['status'] == 'failed' and result['end_utc']
     assert result['output_sha256'] == {'result.json': sha256_file(artifact)}
     assert 'Kept partial output' in (run.path / 'run.log').read_text(encoding='utf-8')
+
+
+def test_run_records_with_the_same_timestamp_remain_distinct(tmp_path, monkeypatch):
+    monkeypatch.setattr(runrec, 'utc_now', lambda: datetime(2026, 12, 2, 18, tzinfo=timezone.utc))
+    with RunRecord(Path(__file__), {'trial': 1}, root=tmp_path) as a:
+        with RunRecord(Path(__file__), {'trial': 2}, root=tmp_path) as b:
+            assert a.path != b.path
+    assert json.loads((a.path / 'run.json').read_bytes())['config'] == {'trial': 1}
+    assert json.loads((b.path / 'run.json').read_bytes())['config'] == {'trial': 2}

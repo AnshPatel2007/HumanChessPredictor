@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import platform
 import subprocess
 import sys
+from uuid import uuid4
 
 from .hashing import sha256_file
 from .io import atomic_write_json
@@ -42,7 +43,11 @@ class RunRecord:
         }
 
     def __enter__(self):
-        self.path.mkdir(parents=True)
+        try:
+            self.path.mkdir(parents=True)
+        except FileExistsError:
+            self.path = self.path.with_name(f"{self.path.name}_{uuid4().hex[:12]}")
+            self.path.mkdir(parents=True)
         atomic_write_json(self.path / "run.json", self.value)
         self.log_file = (self.path / "run.log").open("x", encoding="utf-8")
         return self

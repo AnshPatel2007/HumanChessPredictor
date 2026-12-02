@@ -65,8 +65,8 @@ Work-package checklist
 │ 08  │ Data ingest, splits        │ 05         │ Done            │ 109,626     │
 │     │ manifest, ledger           │            │                 │ unique games│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 09  │ B0 benchmark, chosen       │ 05 (08     │ ☐               │             │
-│     │ configs                    │ optional)  │                 │             │
+│ 09  │ B0 benchmark, chosen       │ 05 (08     │ In progress     │ Pilot passed│
+│     │ configs                    │ optional)  │                 │ full queued │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │     │ Sampling & feature         │            │ ☐ S1 ☐ B2 ☐     │             │
 │ 10  │ extraction (S1, then       │ 08, 09     │ TEST-A ☐ TEST-B │             │
@@ -347,6 +347,18 @@ Results log (append-only)
     classical cap. The measured inventory gives 14,520 TGT-TRAIN, 2,791 TGT-VAL,
     5,176 TGT-DEV-C and 540 WCC-RETRO non-forced positions. With 10,000 POP-VAL
     and 20,000 POP-TRAIN, the full planning workload is up to 60,247 positions.
+- 2026-12-02 17:49 CST [23:49 UTC], WP-09 pilot passed. The workload sample
+  contains 2,000 non-forced positions, including 400 POP-VAL. Sample SHA-256
+  `051704d4ee14205f183b778788d3cc4de6ba0c6aaf090c879390e363f06021f0`.
+  Smoke measurements exercised all benchmark stages. The 10-position engine
+  pilot measured 0.84 positions/s at one worker and 1.46 at two. The
+  initial FP32 policy pass measured 272.1 positions/s. These small runs
+  verify the harness. Worker, engine and precision decisions await the full
+  benchmark. The suite passed 39 tests.
+  - Two pilot processes obtained the same Windows timestamp and one could
+    not create its run directory. Run records now reserve the directory and
+    append a unique suffix only if a collision occurs. The regression test
+    forces identical timestamps, and the affected pilot was rerun successfully.
 
 ### WP-00 code map
 
