@@ -46,6 +46,8 @@ $chessGukesh = ([double]$chessScore.gukesh).ToString($chessCulture)
 $chessSindarov = ([double]$chessScore.sindarov).ToString($chessCulture)
 $chessArgs = @('--live', '--round', $chessKey, '--round-id', $chessRoundId,
                '--score-gukesh', $chessGukesh, '--score-sindarov', $chessSindarov)
+& .\.venv\Scripts\python.exe -B scripts/v4_freeze.py --model v3-live-0A --round $chessKey
+if ($LASTEXITCODE -ne 0) { throw 'v3 pre-game freeze did not verify.' }
 & .\.venv\Scripts\python.exe -B scripts/v4_check_pins.py
 if ($LASTEXITCODE -ne 0) { throw 'v3 pin check failed' }
 & .\.venv\Scripts\python.exe -B live_spectator_unified.py --self-test
@@ -88,9 +90,9 @@ through WP-16 by 07:30 Central and record its immutable freeze reference.
 - Confirm `live_report.json` for the finished session. Archive the final public
   PGN with `scripts/v4_fetch_round.py --round N --round-id ID`. The fetch tool
   updates the next score once it confirms a final result by FIDE ID.
-- Apply WP-16 strict v3 scoring to the matching journal and sidecar, and score
-  any pre-game frozen v4 version separately. Until the scorer is available,
-  retain the journals and PGN for later scoring. Record the result and incident
+- Run `scripts/v4_score_v3_live.py --round N` with the project Python to score
+  the matching journal and sidecar. Score any pre-game frozen v4 version
+  separately when its tooling is available. Record the result and incident
   history in `PROGRESS.md`.
 
 ## Rollback

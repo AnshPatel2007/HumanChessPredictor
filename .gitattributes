@@ -1,6 +1,9 @@
 # The v3 runtime verifies SHA-256 over the original Python source bytes.
 /*.py -text
+/cp4/__init__.py -text
+/cp4/common/__init__.py -text
 /cp4/common/winpower.py -text
 /configs/v4/*.json text eol=lf
 /configs/v4/*.sha256 text eol=lf
 /backups/v3_2026-12-02/post0A_hashes.json -text
+/data/v4/prospective/v3_freezes/*.json -text
