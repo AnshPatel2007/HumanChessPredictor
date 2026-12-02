@@ -1,0 +1,33 @@
+{
+  "timezone": "America/Chicago",
+  "verified_utc": "2026-12-02T23:00:00Z",
+  "schedule_source": "https://worldchampionship.fide.com/schedule",
+  "broadcast_source": "https://lichess.org/broadcast/fide-world-chess-championship-2026/game-8/K9grUNXr",
+  "rules_source": "https://www.fide.com/salesforce-fide-world-championship-match-2026-schedule-format-and-prize-fund-confirmed/",
+  "blackout_start": "07:30",
+  "stop_jobs_by": "07:15",
+  "time_control": [
+    {"moves": 40, "seconds": 7200, "increment_seconds": 0},
+    {"moves": null, "seconds": 1800, "increment_seconds": 30}
+  ],
+  "completed_rounds_at_handoff": [
+    {"date": "2026-11-24", "round": 1, "round_id": "xLgOJ6cb", "start": "08:00"},
+    {"date": "2026-11-25", "round": 2, "round_id": "L3j03TZq", "start": "08:00"},
+    {"date": "2026-11-26", "round": 3, "round_id": "fnmEB1kH", "start": "08:00"},
+    {"date": "2026-11-28", "round": 4, "round_id": "wIwJtPqz", "start": "08:00"},
+    {"date": "2026-11-29", "round": 5, "round_id": "ueVpeXxW", "start": "08:00"},
+    {"date": "2026-11-30", "round": 6, "round_id": "b0ACq4LF", "start": "08:00"},
+    {"date": "2026-12-02", "round": 7, "round_id": "OZYNuhhF", "start": "08:00"}
+  ],
+  "game_days": [
+    {"date": "2026-12-03", "round": 8, "round_id": "K9grUNXr", "start": "08:00"},
+    {"date": "2026-12-04", "round": 9, "round_id": "gBI5kKDi", "start": "08:00"},
+    {"date": "2026-12-06", "round": 10, "round_id": "NhfhTSep", "start": "08:00"},
+    {"date": "2026-12-07", "round": 11, "round_id": "bAU22Apj", "start": "08:00"},
+    {"date": "2026-12-08", "round": 12, "round_id": "vRbnvNEi", "start": "08:00"},
+    {"date": "2026-12-10", "round": 13, "round_id": "S4C6oJ1k", "start": "08:00"},
+    {"date": "2026-12-11", "round": 14, "round_id": "MDkKXuQD", "start": "08:00"}
+  ],
+  "rest_days": ["2026-12-05", "2026-12-09"],
+  "tiebreak": {"date": "2026-12-12", "round": 15, "round_id": null, "start": null}
+}

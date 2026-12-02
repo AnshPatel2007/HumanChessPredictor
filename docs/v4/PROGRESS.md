@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 17:01 CST)
+Current state (updated 2026-12-02 17:08 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -15,7 +15,8 @@ Current state (updated 2026-12-02 17:01 CST)
   and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 through WP-03 complete. The original v3 source is tagged
+- v4: WP-00 through WP-03 and WP-05 complete. WP-04's runbook is ready for
+  Game 8. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
 - Research verification:
@@ -51,7 +52,7 @@ Work-package checklist
 │     │                            │            │ G13 ☐ G14 ☐ TB  │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │     │ cp4 skeleton, common       │            │                 │             │
-│ 05  │ utilities, schedule, pin   │ 01         │ ☐               │             │
+│ 05  │ utilities, schedule, pin   │ 01         │ Done            │ 23 tests    │
 │     │ checker                    │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 06  │ E0 reproduction,           │ 05         │ ☐               │             │
@@ -233,6 +234,18 @@ Results log (append-only)
   list, which agree on the seven remaining classical dates and start times.
   Both PowerShell blocks parsed, and the read-only Game 8 preflight passed.
   Actual game-day operation and postgame scoring remain future events.
+- 2026-12-02 17:08 CST [23:08 UTC], WP-05 completed. Added the `cp4.common`
+  utility layer, reusing the backup/fetch logging and Windows sleep request from
+  the safety work. Tested atomic writes, chain tamper and partial-tail detection,
+  competing writers and the compute blackout. The full CP4 suite passed 23 tests.
+  - `configs/v4/schedule.json` SHA-256
+    `06c187035ca7ab6d2e3ebfcc7cbf655bbbdc6be36f6e25b79f6d9b0c72de3510`.
+    Checked all round IDs and dates against Lichess and FIDE. The tiebreak
+    start remains TBD. A verified classical final and its matching v3 final
+    report close a day's blackout. Clinching cancels later scheduled days.
+  - The current guard returned no blackout and the next stop deadline of
+    Dec 3 at 07:15 Central. Direct invocation of the existing backup, fetch
+    and pin-check entry points still works through the shared utilities.
 
 ### WP-00 code map
 

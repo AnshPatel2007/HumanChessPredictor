@@ -2,3 +2,4 @@
 /*.py -text
 /cp4/common/winpower.py -text
 /configs/v4/*.json text eol=lf
+/backups/v3_2026-12-02/post0A_hashes.json -text

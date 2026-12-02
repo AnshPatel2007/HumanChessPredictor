@@ -4,7 +4,6 @@ import argparse
 import io
 import json
 import re
-import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,7 +16,6 @@ from v4_run_record import (
     sha256_file, utc_now, utc_stamp,
 )
 
-sys.path.insert(0, str(ROOT))
 from collect_lichess import PLAYERS
 from prepare_dataset_v2 import canonical_id
 
