@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 17:08 CST)
+Current state (updated 2026-12-02 17:43 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -15,7 +15,8 @@ Current state (updated 2026-12-02 17:08 CST)
   and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 through WP-03 and WP-05 through WP-06 complete. G0 passed.
+- v4: WP-00 through WP-03 and WP-05 through WP-08 complete. G0 passed.
+  The split manifest has been committed, and no sealed outcomes were accessed.
   WP-04's runbook is ready for
   Game 8. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
@@ -61,8 +62,8 @@ Work-package checklist
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 07  │ E-ENC ablation             │ 06         │ Done            │ E-ENC report│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 08  │ Data ingest, splits        │ 05         │ ☐               │             │
-│     │ manifest, ledger           │            │ Sources verified│ 83 months   │
+│ 08  │ Data ingest, splits        │ 05         │ Done            │ 109,626     │
+│     │ manifest, ledger           │            │                 │ unique games│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 09  │ B0 benchmark, chosen       │ 05 (08     │ ☐               │             │
 │     │ configs                    │ optional)  │                 │             │
@@ -314,6 +315,38 @@ Results log (append-only)
   mainline move. The visitor now closes skipped variations without touching the
   mainline stack. Earlier monthly stages remain in their original recipe directory.
   Re-stage under the corrected recipe before committing any split.
+- 2026-12-02 17:43 CST [23:43 UTC], WP-08 completed. Verified the frozen
+  membership and all 17 game files. 109,626 unique game IDs are assigned once.
+  Matched all 308 HIST games, all 107 RECENT games and all six earlier WCC
+  games. The verified Game 7 makes seven WCC-RETRO games. The 35-test suite
+  passed after correcting the variation visitor. No move comments are stored.
+  - `configs/v4/splits_v1.sha256` anchors `data/v4/manifests/splits_v1.json`
+    at `57a7764ec062b1453272af6fbcc594e758f6b4c50a8c7c868d435e8149833591`.
+    Membership parquet SHA-256
+    `8b4ed43b3af7ee667680c06f2645cca74c2b6891cee32f616d1e018db74dfce4`.
+  - `data/v4/reports/data_audit_20261202T233507_616603Z.json` SHA-256
+    `27862763166d28c5e54ca6b89de6ccb13b91a05b29453b6ba87b216780fa2d7f`.
+    Post-window event shares were 21.0%, 21.5%, 29.2%, 28.3%, within the
+    prescribed tolerance. Lichess supplied dates for 2,105 round records.
+    Three event lookups fell back to the archived PGN chronology. TWIC was
+    used only for existing date cross-check metadata. The 95 TWIC-only
+    audited games are outside the dataset.
+  - TGT-DEV-C now contains 103 games and 5,176 non-forced target positions.
+    Three known Armageddon games are inspected TGT-DEV. A fourth RECENT game
+    had an exact-copy target identity conflict in a mixed rapid/blitz event
+    and was quarantined. A broadcast URL used as the PGN Site was treated as
+    unknown venue unless separate online evidence existed.
+  - TGT-TEST contains zero eligible games under the frozen rules. It remains
+    sealed. It cannot support an independent target accuracy claim on this
+    snapshot. POP-TEST-A and B remain sealed, and later target evidence will
+    require a genuinely new set or frozen-before-game evaluation.
+  - Ordinary sealed-split access exposes metadata only and logs the access.
+    The confirmatory label path remains reserved for WP-18. The audit read
+    file metadata and membership, with no sealed move outcomes.
+  - S1 extraction has at most 7,220 POSTWIN-DEV positions under the ten-per-game
+    classical cap. The measured inventory gives 14,520 TGT-TRAIN, 2,791 TGT-VAL,
+    5,176 TGT-DEV-C and 540 WCC-RETRO non-forced positions. With 10,000 POP-VAL
+    and 20,000 POP-TRAIN, the full planning workload is up to 60,247 positions.
 
 ### WP-00 code map
 
