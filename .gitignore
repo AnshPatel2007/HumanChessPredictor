@@ -1,0 +1,9 @@
+/data/
+/backups/
+/.venv/
+/engines/
+/.idea/
+.pytest_cache/
+__pycache__/
+*.log
+*.pyc
