@@ -62,7 +62,7 @@ Work-package checklist
 │ 07  │ E-ENC ablation             │ 06         │ ☐               │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 08  │ Data ingest, splits        │ 05         │ ☐               │             │
-│     │ manifest, ledger           │            │                 │             │
+│     │ manifest, ledger           │            │ Sources verified│ 83 months   │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 09  │ B0 benchmark, chosen       │ 05 (08     │ ☐               │             │
 │     │ configs                    │ optional)  │                 │             │
@@ -273,6 +273,17 @@ Results log (append-only)
   history mode. Adopted that value for V1-DET and for future v4 call sites.
   The failed run and its settings are retained. No completed checkpoints were
   written by that attempt.
+- 2026-12-02 17:24 CST [23:24 UTC], WP-08 source and pilot checkpoint. Verified
+  all 83 monthly archives (789,812,091 bytes) against Lichess's published
+  SHA-256 listing. The November 2026 archive was downloaded into its new raw
+  directory. Its SHA-256 is
+  `b6803dbb689344ada45fd0562a4f921a0b344596918774a1dddc09503977812d`.
+  `data/v4/manifests/sources.json` SHA-256 is
+  `b9d52461a9ac853489429d927c0148e3786c2a82affd19844ecac5e5e9b48cbb`.
+  Lichess's broadcast section confirms CC BY-SA 4.0. [Lichess database](https://database.lichess.org/#broadcasts)
+  The November pilot read all 36,537 PGNs, retained 2,348 after filtering and
+  counted 16 invalid eligible games. It took 14.0 s on one worker while the
+  V1-DET run was active. No sealed metrics were computed.
 
 ### WP-00 code map
 
