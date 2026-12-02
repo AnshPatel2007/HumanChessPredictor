@@ -15,8 +15,8 @@ Current state (updated 2026-12-02 17:08 CST)
   and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 through WP-03 and WP-05 complete. WP-06 exact cached checks passed.
-  Independent V1-DET repeats are pending. WP-04's runbook is ready for
+- v4: WP-00 through WP-03 and WP-05 through WP-06 complete. G0 passed.
+  WP-04's runbook is ready for
   Game 8. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -56,8 +56,8 @@ Work-package checklist
 │ 05  │ utilities, schedule, pin   │ 01         │ Done            │ 23 tests    │
 │     │ checker                    │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 06  │ E0 reproduction,           │ 05         │ In progress     │ Cache exact │
-│     │ V1-CACHED, V1-DET          │            │                 │ DET pending │
+│ 06  │ E0 reproduction,           │ 05         │ Done            │ Cache exact │
+│     │ V1-CACHED, V1-DET          │            │                 │ DET ×2      │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 07  │ E-ENC ablation             │ 06         │ ☐               │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
@@ -109,7 +109,7 @@ Gates
 │           Gate            │  Target date  │ Status │ Decision │   Evidence     │
 │                           │               │        │          │ (report path)  │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
-│ G0 baseline integrity     │ Dec 2         │ ☐      │          │                │
+│ G0 baseline integrity     │ Dec 2         │ Pass   │ Proceed  │ E0 report      │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
 │ G-B0 feasibility          │ Dec 3 07:15   │ ☐      │          │                │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
@@ -284,6 +284,18 @@ Results log (append-only)
   The November pilot read all 36,537 PGNs, retained 2,348 after filtering and
   counted 16 invalid eligible games. It took 14.0 s on one worker while the
   V1-DET run was active. No sealed metrics were computed.
+- 2026-12-02 17:25 CST [23:25 UTC], WP-06 completed and G0 passed. Both
+  independent V1-DET repeats matched on raw feature hashes, canonical hashes
+  and Top-1 prediction hashes over all 5,780 positions. The successful run
+  used four one-thread engine processes and took 8 min 16 s.
+  - Non-forced RECENT V1-DET hit 3,456/5,320 versus 3,416/5,320 V1-CACHED.
+    Paired difference +0.75 pp, 95% game-cluster CI [−0.10, +1.59].
+  - Non-forced WCC G1–6 V1-DET hit 276/444 versus 277/444 V1-CACHED.
+    Paired difference −0.23 pp, CI [−1.46, +1.57]. Both sets are inspected.
+  - `data/v4/reports/E0_20261202T231636_444637Z.json` SHA-256
+    `d85b0314f127bc3e5afa957dbfa3caea84409ca37e57270022c5a8e79b1f96e1`.
+    It records repeat hashes and per-position prediction table hashes. The
+    game checkpoint namespace is `1d6106e54e863148ee735229d77db16f7d2315bc5cd3393c5ad447b0f2e3355e`.
 
 ### WP-00 code map
 
