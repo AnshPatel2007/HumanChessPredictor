@@ -15,7 +15,8 @@ Current state (updated 2026-12-02 17:08 CST)
   and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 through WP-03 and WP-05 complete. WP-04's runbook is ready for
+- v4: WP-00 through WP-03 and WP-05 complete. WP-06 exact cached checks passed.
+  Independent V1-DET repeats are pending. WP-04's runbook is ready for
   Game 8. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -55,8 +56,8 @@ Work-package checklist
 │ 05  │ utilities, schedule, pin   │ 01         │ Done            │ 23 tests    │
 │     │ checker                    │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 06  │ E0 reproduction,           │ 05         │ ☐               │             │
-│     │ V1-CACHED, V1-DET          │            │                 │             │
+│ 06  │ E0 reproduction,           │ 05         │ In progress     │ Cache exact │
+│     │ V1-CACHED, V1-DET          │            │                 │ DET pending │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 07  │ E-ENC ablation             │ 06         │ ☐               │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
@@ -246,6 +247,25 @@ Results log (append-only)
   - The current guard returned no blackout and the next stop deadline of
     Dec 3 at 07:15 Central. Direct invocation of the existing backup, fetch
     and pin-check entry points still works through the shared utilities.
+- 2026-12-02 17:14 CST [23:14 UTC], WP-06 cached checks passed. On inspected
+  RECENT, the preserved features reproduced Stockfish 2,978/5,334, DSC 3,277/5,334
+  and V1 3,430/5,334. On WCC G1–6, the archived V1 forecasts yielded 279/446.
+  Excluding forced and the three known Armageddon games gives V1 3,327/5,190
+  on RECENT. The corrected format denominator remains subject to WP-08.
+  - `data/v4/reports/E0_20261202T231405_412346Z.json` SHA-256
+    `366f9d1e6f50b0f105fc6cead3f318b6beabde409c1f15b8b15553573683d5bd`.
+    Exported three RECENT prediction tables and V1's archived WCC table.
+  - WCC's backtest retained only V1 top-five probabilities and the played-move
+    rank and probability. The exact DSC and Stockfish WCC results are still in
+    the aggregate report. The per-game expanded cache has no WCC feature files.
+    The sparse WCC table flags incomplete distributions. Fresh deterministic
+    results will carry a separate identity.
+  - The original frozen V1 training cache covers 141 games and 6,400 target
+    positions in `v2_review`, as verified against its metadata and cache hash.
+    The 308-game audit cohort is a later expanded history. WP-07 must refit
+    ENC-0 on the original 141-game cache to reproduce the pinned coefficients.
+  - The full CP4 suite passed 27 tests, including exact predictions on 20
+    cached positions against the legacy scorer. G0 remains open for V1-DET.
 
 ### WP-00 code map
 
