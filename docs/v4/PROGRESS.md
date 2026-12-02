@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 16:44 CST)
+Current state (updated 2026-12-02 16:50 CST)
 
 - v3: code intact and idle at the orientation check. The wrapper limits production
   predictions to rounds 1–7. Windows reports a zero AC sleep timeout.
@@ -14,8 +14,9 @@ Current state (updated 2026-12-02 16:44 CST)
   WP-02 will archive and verify the result and pre-game score.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 complete. No Git repository, active v3 process or v4 schedule file at
-  orientation. WP-01 starts with 183,278,845,952 free bytes on C:.
+- v4: WP-00 and WP-01 complete. The original v3 source is tagged
+  `v3-live-pre0A`. The rollback copy and its verification report are in
+  `backups/v3_2026-12-02/`.
 - Research verification:
   - Matilda's versions are reconciled (RESEARCH §3).
   - HumanFish has no URL (RESEARCH §8).
@@ -35,8 +36,8 @@ Work-package checklist
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 00  │ Orientation & code map     │ —          │ Done            │ Code map    │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 01  │ Backups, manifest, git     │ 00         │ ☐               │             │
-│     │ baseline                   │            │                 │             │
+│ 01  │ Backups, manifest, git     │ 00         │ Done            │ 33,784 files│
+│     │ baseline                   │            │                 │ verified    │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 02  │ Game 7 result,             │ 01         │ ☐               │             │
 │     │ match_state.json           │            │                 │             │
@@ -154,6 +155,24 @@ Results log (append-only)
   - No implementation started.
 - 2026-12-02 16:44 CST [22:44 UTC], WP-00 completed. Read all six handoff
   documents and inspected the referenced code and installed DSC batch API.
+- 2026-12-02 16:50 CST [22:50 UTC], WP-01 completed. The backup copied and
+  rehashed 33,784 files (8,151,690,295 source bytes), including 134 live/recovery
+  artifacts. The backup includes root Python, all legacy data, the engines, DSC
+  cache, and the project virtual environment. The preflight required
+  9,180,904,448 bytes including allocation and staging overhead, plus a
+  21,474,836,480-byte reserve. C: had 173,925,974,016 bytes free after the copy.
+  - `backups/v3_2026-12-02/manifest.json` SHA-256
+    `1e90d5fb70e7f053c24e0de1651c84bf8dda43276a1ea3e6fccc3d9698215ae9`.
+  - `backups/v3_2026-12-02/verify.json` SHA-256
+    `3a0e738f5357619928d9ea991a43f81c496955fdf7c0cb73ce09d8fd14002103`.
+  - `data/v4/archive/journals_manifest_2026-12-02.json` SHA-256
+    `456e94ce3c30ddbc18d3589628520015ed77c81b089ca356a31dcb89a5d2eb76`.
+  - `v3-live-pre0A` resolves to `f9f5acae51ba869a72cfd3053f18c42c7424f2e7`.
+    All 36 original root Python blobs match the backup byte for byte. Git also
+    captured the two safety-tool files in the baseline commit. The manifest
+    hashes are tracked in `configs/v4/legacy_baseline.json`.
+  - Disk-reserve rejection, staged-copy reuse, and tamper detection passed
+    on temporary fixtures. The full rehash found zero mismatches.
 
 ### WP-00 code map
 

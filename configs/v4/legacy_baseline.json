@@ -1,0 +1,9 @@
+{
+  "tag": "v3-live-pre0A",
+  "manifest": "backups/v3_2026-12-02/manifest.json",
+  "manifest_sha256": "1e90d5fb70e7f053c24e0de1651c84bf8dda43276a1ea3e6fccc3d9698215ae9",
+  "verification": "backups/v3_2026-12-02/verify.json",
+  "verification_sha256": "3a0e738f5357619928d9ea991a43f81c496955fdf7c0cb73ce09d8fd14002103",
+  "journals": "data/v4/archive/journals_manifest_2026-12-02.json",
+  "journals_sha256": "456e94ce3c30ddbc18d3589628520015ed77c81b089ca356a31dcb89a5d2eb76"
+}
