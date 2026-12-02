@@ -1,0 +1,27 @@
+{
+  "before_round": {
+    "7": {
+      "gukesh": 2.0,
+      "sindarov": 4.0
+    },
+    "8": {
+      "gukesh": 2.5,
+      "sindarov": 4.5
+    }
+  },
+  "results": {
+    "7": {
+      "white": "sindarov",
+      "black": "gukesh",
+      "result": "1/2-1/2"
+    }
+  },
+  "sources": {
+    "7": {
+      "pgn": "data/v4/raw/wcc/round07_OZYNuhhF_20261202T225241_213713Z.pgn",
+      "sha256": "88ba8bbaa1b6a57dde9a2831e58077a4efc54f243f7d6cc6cd0d9ce2b9cf55ff",
+      "url": "https://lichess.org/api/broadcast/round/OZYNuhhF.pgn",
+      "license": "CC BY-SA 4.0 (Lichess broadcast)"
+    }
+  }
+}

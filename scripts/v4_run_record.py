@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from tempfile import NamedTemporaryFile
 
@@ -47,6 +48,30 @@ def atomic_write_json(path, obj):
 
 def display_path(path, root=ROOT):
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.as_posix()
+
+
+@contextmanager
+def exclusive_file_lock(path):
+    """Serialize updates while allowing the OS to release the lock after a crash."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as stream:
+        stream.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 class RunRecord:

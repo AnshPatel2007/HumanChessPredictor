@@ -6,15 +6,15 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 16:50 CST)
+Current state (updated 2026-12-02 16:53 CST)
 
 - v3: code intact and idle at the orientation check. The wrapper limits production
   predictions to rounds 1–7. Windows reports a zero AC sleep timeout.
-- Match: the Dec 2 Lichess probes returned a Game 7 draw and a Game 8 placeholder.
-  WP-02 will archive and verify the result and pre-game score.
+- Match: Game 7 was drawn. Sindarov leads 4.5–2.5 before Game 8. The source PGN
+  and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 and WP-01 complete. The original v3 source is tagged
+- v4: WP-00 through WP-02 complete. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
 - Research verification:
@@ -39,8 +39,8 @@ Work-package checklist
 │ 01  │ Backups, manifest, git     │ 00         │ Done            │ 33,784 files│
 │     │ baseline                   │            │                 │ verified    │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 02  │ Game 7 result,             │ 01         │ ☐               │             │
-│     │ match_state.json           │            │                 │             │
+│ 02  │ Game 7 result,             │ 01         │ Done            │ 2.5–4.5     │
+│     │ match_state.json           │            │                 │ before G8   │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 03  │ Phase 0A v3 patch +        │ 01, 02     │ ☐               │             │
 │     │ acceptance                 │            │                 │             │
@@ -173,6 +173,20 @@ Results log (append-only)
     hashes are tracked in `configs/v4/legacy_baseline.json`.
   - Disk-reserve rejection, staged-copy reuse, and tamper detection passed
     on temporary fixtures. The full rehash found zero mismatches.
+- 2026-12-02 16:53 CST [22:53 UTC], WP-02 completed. Lichess returned 200 for
+  `OZYNuhhF` and one valid board `7.1` with Sindarov (White, 14205483), Gukesh
+  (Black, 46616543), 96 plies and a draw. The six-game archive and FIDE schedule
+  agree on the pre-G7 scores, Gukesh 2 and Sindarov 4. The pre-G8 scores sum to 7.
+  - `data/v4/raw/wcc/round07_OZYNuhhF_20261202T225241_213713Z.pgn` SHA-256
+    `88ba8bbaa1b6a57dde9a2831e58077a4efc54f243f7d6cc6cd0d9ce2b9cf55ff`.
+  - `configs/v4/match_state.json` SHA-256
+    `f93a9b194cfb5654a860d92b8a3ee81c51a3b268d04a88ddd67354a04b5e616a`.
+  - Source checks: [Lichess Game 7](https://lichess.org/broadcast/fide-world-chess-championship-2026/game-7/OZYNuhhF),
+    [FIDE schedule](https://worldchampionship.fide.com/schedule),
+    [Lichess Game 8](https://lichess.org/broadcast/fide-world-chess-championship-2026/game-8/K9grUNXr).
+  - Re-read the archived PGN and checked the sidecar digest. Wrong FIDE ID,
+    wrong round and duplicate target board were rejected. Re-recording the draw
+    was idempotent. Tested decisive-result color mapping and HTTP 429 backoff.
 
 ### WP-00 code map
 
