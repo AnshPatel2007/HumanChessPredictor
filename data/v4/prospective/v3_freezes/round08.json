@@ -1,0 +1,107 @@
+{
+  "model_id": "v3-live-0A",
+  "round": 8,
+  "round_id": "K9grUNXr",
+  "recorded_at_utc": "2026-12-02T23:53:30.954536+00:00",
+  "game_start_utc": "2026-12-03T14:00:00+00:00",
+  "deadline_utc": "2026-12-03T13:30:00+00:00",
+  "score_before": {
+    "gukesh": 2.5,
+    "sindarov": 4.5
+  },
+  "preceding_rounds": {
+    "7": {
+      "white": "sindarov",
+      "black": "gukesh",
+      "result": "1/2-1/2"
+    }
+  },
+  "preceding_sources": {
+    "7": {
+      "pgn": "data/v4/raw/wcc/round07_OZYNuhhF_20261202T225241_213713Z.pgn",
+      "sha256": "88ba8bbaa1b6a57dde9a2831e58077a4efc54f243f7d6cc6cd0d9ce2b9cf55ff",
+      "url": "https://lichess.org/api/broadcast/round/OZYNuhhF.pgn",
+      "license": "CC BY-SA 4.0 (Lichess broadcast)"
+    }
+  },
+  "schedule_sha256": "06c187035ca7ab6d2e3ebfcc7cbf655bbbdc6be36f6e25b79f6d9b0c72de3510",
+  "pipeline": {
+    "release_commit": "7f515b1782c7bd52449a4ce0dc4e712876198144",
+    "bootstrap_commit": "86477cee7ad8f71a2431776417ff76075786b43b",
+    "code": {
+      "live_spectator_unified.py": "aed63a168ee40d4c7e5fc30b884ec1a0c91bd276f551996abf796d5d2078323a",
+      "live_spectator.py": "107fe7acc8c91851259e3523f0fa3c0dbfb051e32f8fcf6d5ffd9ecda0474bb6",
+      "live_spectator_plus.py": "93dfd6b193b7c65e412eb6de77883e6843899b83d2538261a94fae70062ba6e1",
+      "adaptive_predictor.py": "0e7534f4499b53345a802894012b24fd4f78ee9d23e64bcd11d47dc321a0b100",
+      "train_personalizer_v1.py": "db853dcd3202d18d45efb4afeed2a8fbb949933420c81e528319fda0a43d8f42",
+      "backtest_personalizer_v1.py": "38f83de69afb471e2d36190799b81d590a2415cb1915322dc3d7055864000c46",
+      "test_stockfish.py": "fc1fb570bd16b786d107551a6e2a47b88c24a430e704e24ec1cc79d75b10f611",
+      "test_human_model.py": "7168aa85d0e22678d6f17c8aa82cb4a0c23ce53f768da60dbd9b5aa2c47cf318",
+      "collect_lichess.py": "a3b1f93bf64774319653382d0c42666dc60ea9f1a6be910937ee9e3534e0d476",
+      "analyze_prediction_risk.py": "e991659242c5a7db955c9817c06f4ca8563f82b9f16ea1da308e6d66a281d88d",
+      "analyze_match_pressure.py": "3c490128b9ecd133c9af65b9ac81a2c23a1b4f34a89384144bee2c79ffd3bd60",
+      "train_clock_context.py": "41ed9839c5301fa6f8ed26f68be539aed967445de0054059926d8c06d9a52724",
+      "train_clock_context_v2.py": "17f6d2e9b03af3570a49fa01eacf7f39d82b756582358135f4934d5f263e7f63",
+      "train_outcome_model.py": "c3a485e1ff9eacfad06ccc4918a66b4cb1e4eb8729e435f426ed5566e9c0fabf",
+      "train_personalizer_v2.py": "5d41e286c08b3d5b72b6b83aacbd8e448a224a9cda9ab2da3725dcae626bbcf5",
+      "cp4/common/winpower.py": "abd42b3c58c23438b6167325866106184347fd4ef3ca4ef595721743a6a26e9d",
+      "cp4/__init__.py": "e841a11d8f946a320d0fb2693661fbd8122640e18a62209f0d3633daacb987a5",
+      "cp4/common/__init__.py": "3f8a5b6581cc20c13bea4fde80042dc37c6a14739cb83c80c1f60f9c158fa27c"
+    },
+    "assets": {
+      "data/models/clock_context_v2/weights.json": "48a92ea703c13596a1d93f9c3654860dfb0c2825ac1323c8784e22df0cc6ccb2",
+      "data/models/outcome_v1/weights.json": "586d1bb6033df8fed3a33a376bcf2be35b9b24db57c4747e56dbb32e6de6b589",
+      "data/models/personalizer_v1/weights.json": "b2a61973a2d06ef8840e7a6b31cc9f3161af046134f726b98236942a5e1f294e",
+      "data/prepared/v2_review/classical_historical.jsonl": "482e2f12ee108e0eec0c50e9ef173e0e23cafe24f1c8385f2b833464056e595b",
+      "data/prepared/v2_review/classical_recent_validation.jsonl": "1117173c7e43f9a95aa30f1c559f9f8afbc1955a15a982f59f592ffa5e469acf",
+      "data/prepared/v2_review/wcc_holdout.jsonl": "dc497f46aaed52a36f5c1bb23c1db6c4fc3bb2bf6d78e0eb746ea4c29b3499c8",
+      "engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe": "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0",
+      "C:/Users/anshp/.cache/chessds-dsc/dsc-150m/dsc-150m-v1.json": "6916d0ed2b33a4f41c71e704bd23f3ebd6676759d70d5e3b009a6a39d3315e42",
+      "C:/Users/anshp/.cache/chessds-dsc/dsc-150m/dsc-150m-v1.safetensors": "66b21d7882bb3fb9737bc798e709671325838e5469ed6bfcf114b3abbcb48e24"
+    },
+    "legacy_manifest_sha256": "1e90d5fb70e7f053c24e0de1651c84bf8dda43276a1ea3e6fccc3d9698215ae9",
+    "weights_sha256": "b2a61973a2d06ef8840e7a6b31cc9f3161af046134f726b98236942a5e1f294e",
+    "preprocessing": {
+      "policy": "DSC-150M history",
+      "precision": "fp32",
+      "venue": "otb",
+      "rating_system": "fide",
+      "format": "classical",
+      "use_history": null,
+      "board_and_clocks": "public feed prefix only"
+    },
+    "engine": {
+      "binary_sha256": "45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0",
+      "nodes": 50000,
+      "threads": 4,
+      "hash_mb": 256,
+      "multipv": 5,
+      "clear_hash_each_position": false
+    },
+    "display_engines": {
+      "threads": 1,
+      "hash_mb": 256,
+      "risk_nodes": 1000000,
+      "outcome_nodes": 200000
+    },
+    "repertoire_inputs": {
+      "opening_index": "data/prepared/v2_review/classical_historical.jsonl",
+      "sha256": "482e2f12ee108e0eec0c50e9ef173e0e23cafe24f1c8385f2b833464056e595b"
+    },
+    "legacy_data_sha256": {
+      "classical_historical.jsonl": "482e2f12ee108e0eec0c50e9ef173e0e23cafe24f1c8385f2b833464056e595b",
+      "classical_recent_validation.jsonl": "1117173c7e43f9a95aa30f1c559f9f8afbc1955a15a982f59f592ffa5e469acf",
+      "wcc_holdout.jsonl": "dc497f46aaed52a36f5c1bb23c1db6c4fc3bb2bf6d78e0eb746ea4c29b3499c8"
+    },
+    "runtime": {
+      "torch": "2.11.0+cu128",
+      "chess": "1.11.2",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "requests": "2.34.2",
+      "chessds-dsc": "0.1.0"
+    }
+  },
+  "pipeline_sha256": "bb33b042b90ae16b7438ad12115ac8acfa21fd47c8fc322e109b5369a222eb52",
+  "prospective": true
+}
