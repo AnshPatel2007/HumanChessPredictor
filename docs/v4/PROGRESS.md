@@ -59,7 +59,7 @@ Work-package checklist
 │ 06  │ E0 reproduction,           │ 05         │ Done            │ Cache exact │
 │     │ V1-CACHED, V1-DET          │            │                 │ DET ×2      │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 07  │ E-ENC ablation             │ 06         │ ☐               │             │
+│ 07  │ E-ENC ablation             │ 06         │ Done            │ E-ENC report│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 08  │ Data ingest, splits        │ 05         │ ☐               │             │
 │     │ manifest, ledger           │            │ Sources verified│ 83 months   │
@@ -296,6 +296,24 @@ Results log (append-only)
     `d85b0314f127bc3e5afa957dbfa3caea84409ca37e57270022c5a8e79b1f96e1`.
     It records repeat hashes and per-position prediction table hashes. The
     game checkpoint namespace is `1d6106e54e863148ee735229d77db16f7d2315bc5cd3393c5ad447b0f2e3355e`.
+- 2026-12-02 17:27 CST [23:27 UTC], WP-07 completed. Refitting the original
+  141-game cache reproduced ENC-0 coefficients within 3.66e−15 and all 3,430
+  legacy RECENT hits. On non-forced RECENT, ENC-1 gained 0.41 pp (95% game
+  CI [0.15, 0.67]) and reduced LL by 0.0095. ENC-2 gained 0.36 pp (CI
+  [0.10, 0.60]) and reduced LL by 0.0087. These are inspected results.
+  - On non-forced WCC Games 1–6 both alternatives hit 278/444 compared to
+    276/444 for ENC-0. All three used the same V1-DET features because the
+    original WCC feature matrix is absent. The original gap uses a 1,000-cp
+    cap, so the variants apply the adjustment within that representation.
+  - `data/v4/reports/E-ENC_20261202T232712_870950Z.json` SHA-256
+    `a8217a419ce075bec4134fd006bf0773ef3086bae6fe0a889ef153584f5889dc`.
+    The experiment produced no v3 deployment change.
+- 2026-12-02 17:31 CST [23:31 UTC], WP-08 regression fixture found that
+  python-chess calls `end_variation` even after a visitor skips that variation.
+  The inherited method popped the only stack entry and failed on the next
+  mainline move. The visitor now closes skipped variations without touching the
+  mainline stack. Earlier monthly stages remain in their original recipe directory.
+  Re-stage under the corrected recipe before committing any split.
 
 ### WP-00 code map
 
