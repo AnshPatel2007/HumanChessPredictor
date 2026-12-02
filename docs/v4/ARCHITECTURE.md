@@ -20,8 +20,8 @@ OTHER bucket (O = L \ C)
 Re-ranker (zero-initialised residual on log p_DSC; families LIN / MLP / SET) + player
 embedding e_p (0 = population)
    ▼
-Temperature (per format) ─► full legal distribution P over L (OTHER redistributed by
-DSC) ─► commit / score
+Expand OTHER with the DSC prior ─► temperature (per format) over all legal moves
+─► commit / score
    ▼ (post-match research) think-time conditioning; Bayesian online updates of e_p
 
 2. Configuration and hashing
@@ -278,11 +278,12 @@ follows it, so an event never straddles splits.
 - Sealed splits: POP-TEST-A, POP-TEST-B, TGT-TEST, POSTWIN-RESERVE.
   - confirmatory=False returns features but raises if label or metric access is
 requested. The label column is removed by the loader.
-  - confirmatory=True requires a prereg file whose model hash matches.
+  - Only the dedicated confirmatory runner can request sealed labels. It verifies
+    the committed preregistration, model and split hashes before reserving access.
 - The ledger data/v4/ledger/access_ledger.jsonl is hash-chained. Each entry holds:
 ts, split, purpose, model_id, prereg sha, look number, and breach (boolean).
-- A second confirmatory look for the same split and lineage is refused, unless
---reuse-acknowledged is passed. That flag labels the result non-confirmatory.
+- Each sealed evaluation split has one confirmatory use across all lineages. A
+  combined evaluation reserves every sealed input in one ledger transaction.
 
 4. Position builder and clocks
 
@@ -579,13 +580,12 @@ Scores.
 - s_m = b_m + Δ_m.
 - s_⊥ = b_⊥ + Δ_⊥.
 
-Calibrated softmax with temperature T.
-- q_k = exp(s_k/T) / Σ_{j∈C∪{⊥}} exp(s_j/T).
-
-Full distribution over L.
-- P(m) = q_m for m ∈ C.
-- P(o) = q_⊥ · p(o)/π_O for o ∈ O.
-- Therefore Σ_{m∈L} P(m) = 1 exactly. Assert |Σ − 1| < 1e-6.
+Expand over L before calibration.
+- a_m = s_m for m ∈ C.
+- a_o = s_⊥ + ℓ_o − log π_O for o ∈ O.
+- P_T(m) = exp(a_m/T) / Σ_{j∈L} exp(a_j/T) for T > 0.
+- Assert |Σ P_T − 1| < 1e-6. A positive temperature preserves the ordering of
+  the expanded legal logits. The predictor uses that order for Top-1.
 
 Prediction.
 - argmax over all of L.
@@ -597,6 +597,7 @@ is the argmax.
 - Both coverage and "argmax ∈ O" counts are reported.
 
 Loss for a position with played move y.
+- For training, T = 1 and q is the softmax of the C ∪ {⊥} scores.
 - −log P(y) = −log q_y if y ∈ C.
 - −log P(y) = −log q_⊥ − log(p(y)/π_O) if y ∈ O. The second term does not depend on
 θ.

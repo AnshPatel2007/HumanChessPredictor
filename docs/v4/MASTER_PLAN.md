@@ -324,8 +324,8 @@ cp and Rde1 is +8 cp. This was an open choice that V1 sharpened from DSC's 49% t
   - Qd7 (Gukesh, trailing 2–4, declining a queen trade) is a match-context decision
 that no model represents.
   - Over the six scored live predictions, total LL was DSC 1.88 and V1 1.99.
-  - The one "correct" live prediction (Qxf5) was a forced recapture, probably already
-on the board when committed. Hence the strict prospective rule in EXPERIMENTS §2.4.
+- The one correct active forecast was Qxf5. The final PGN gives 34 legal moves at
+  that position. Its timing remains legacy-unverified under EXPERIMENTS §2.4.
 - Preliminary DSC memorisation check. DSC top-1 was 61.59% on 2023–25 games, 61.44%
 on 2026 dev and 60.09% on the post-window WCC games (±4.5 pp). There is no detectable
 inflation at this resolution.
@@ -488,8 +488,8 @@ inspection, by an event-level hash:
 | POP-TEST-B      | 30%   |
 
 - The old rule ("shrink POP-TEST-CLEAN if E1 finds memorisation") is withdrawn.
-- Each sealed set supports one confirmatory look per model lineage, enforced by a
-pre-registration file and an access ledger.
+- Each sealed evaluation set supports one confirmatory use across all model lineages,
+  enforced by a committed preregistration and an access ledger.
 - A refit after a pass is a new version and does not carry the parent's claim (§10).
 - EXPERIMENTS §2–§4 specify the rest:
   - event-level clustering;
@@ -768,7 +768,7 @@ Key deliverables: S1/S2 reports, learning curve, G1/G2 decisions
 ────────────────────────────────────────
 Phase: 4 Prospective & confirmatory
 WPs: 16, 18
-Objective: Frozen-before-game scoring; one sealed look per lineage
+Objective: Full-pipeline frozen-before-game scoring and one confirmatory use per sealed split
 Key deliverables: Freeze ledger, prospective scores, gate report
 ────────────────────────────────────────
 Phase: 5 Personalization

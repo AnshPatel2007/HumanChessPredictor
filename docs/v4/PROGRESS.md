@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 17:43 CST)
+Current state (updated 2026-12-02 17:57 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -17,8 +17,8 @@ Current state (updated 2026-12-02 17:43 CST)
   against the FIDE schedule and Lichess Game 8 board.
 - v4: WP-00 through WP-03 and WP-05 through WP-08 complete. G0 passed.
   The split manifest has been committed, and no sealed outcomes were accessed.
-  WP-04's runbook is ready for
-  Game 8. The original v3 source is tagged
+  The full B0 benchmark is running under WP-09. The Game 8 runbook and v3
+  pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
 - Research verification:
@@ -87,7 +87,7 @@ Work-package checklist
 │     │ E3/E5/E6b/E7               │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │     │ Prospective freeze/score;  │            │                 │             │
-│ 16  │ v3 strict scoring;         │ 13 / 03    │ ☐               │             │
+│ 16  │ v3 strict scoring;         │ 13 / 03    │ v3 ready        │ G8 freeze   │
 │     │ WCC-RETRO                  │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 17  │ Personalization &          │ 15         │ ☐               │             │
@@ -359,6 +359,37 @@ Results log (append-only)
     not create its run directory. Run records now reserve the directory and
     append a unique suffix only if a collision occurs. The regression test
     forces identical timestamps, and the affected pilot was rerun successfully.
+- 2026-12-02 17:53 CST [23:53 UTC], the v3 portion of WP-16 is ready. The
+  Game 8 freeze was force-added despite `data/` being ignored and committed in
+  `d7244d1a83dba155a9ae3e64660275d2bb1d5a6f`. It records the release sources,
+  preprocessing and opening-history inputs, model weights, engine settings,
+  runtime and the verified pre-game score. Its Git timestamp is before the
+  07:30 Central deadline. The on-disk bytes match the committed blob and
+  the freeze ledger verifies.
+  - `data/v4/prospective/v3_freezes/round08.json` SHA-256
+    `469b13be1276b5a2828540c846d2696f3e125acd16537a792c719c71ddc6651d`.
+  - The v3 receipt scorer has strict timing and legal-move fixture coverage.
+    It verified every archived Game 7 reveal against the final PGN and
+    reported the session as legacy-unverified. The archive has seven
+    forecasts scored, six active, and one active Top-1 hit. The correct
+    `Qxf5` position had 34 legal moves. This corrects the handoff's forced
+    recapture claim. Game 8 strict scoring awaits the actual game.
+  - WP-16's v4 version freeze and prospective-offline scorer depend on the
+    trained model and feature pipeline, and remain pending.
+- 2026-12-02 17:57 CST [23:57 UTC], implemented and tested the independent
+  review's calibration and seal corrections. At T = 0.5, bucket-first scaling
+  flipped the winner of the fixture `[0.42, 0.406, 0.174]`. Expanding OTHER
+  into its legal logits before scaling preserves the full ranking, restores
+  exact DSC probabilities at T = 1 with zero residuals, and handles an empty
+  OTHER bucket and forced moves. The WP-13 model will use this primitive.
+  - Updated the approved specifications where they conflicted with the final
+    review. The ledger's reservation fixture rejects a second attempt at the
+    same TGT-TEST even when the model lineage changes. The failed joint claim
+    leaves the untouched POP-TEST-B available. No real sealed split was
+    consumed. Confirmatory label reading still awaits WP-18.
+  - The full CP4 suite passed 46 tests. B0's first planned measurement has
+    completed (one engine, 300 positions, 0.79 positions/s). Further workers,
+    the sustained run and the benchmark grid remain in progress.
 
 ### WP-00 code map
 

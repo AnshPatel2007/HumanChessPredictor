@@ -142,8 +142,9 @@ Per source:
 journal commit timestamps.
 - v3, Games 1–7: labelled legacy-unverified. Reported separately and never pooled
 with strict results.
-- Frozen-before-game offline scoring (§4.3): every position counts, because the model
-was fixed before the game. It is labelled prospective-offline.
+- Frozen-before-game offline scoring (§4.3): eligible positions use only each
+  pre-move prefix with the complete pipeline committed before the game. It is
+  labelled prospective-offline and reported separately from live commits.
 
 2.5 Candidate coverage
 
@@ -254,7 +255,10 @@ difference over the pooled positions.
 
 4.3 Prospective evaluation without live infrastructure
 
-1. Before each game, run v4_freeze.py, which records the hash in the chained ledger.
+1. Before each game, commit the complete prediction-pipeline freeze and record its
+   commit and hash in the chained ledger. Include source and preprocessing, model
+   weights, calibration, engine and DSC configurations, and all repertoire and data
+   inputs with their hashes.
 2. After the game, run v4_score_prospective.py on the final PGN.
 3. Report per version and per game, plus a cumulative figure with a Wilson CI.
 4. Report Δ vs V3-LIVE (strict) and vs V1-DET on identical positions.
@@ -274,7 +278,9 @@ Versions are never pooled.
 
 - A lineage is a set of models with the same architecture family and training-data
 definition, differing only by hyper-parameters.
-- Each sealed split allows one confirmatory look per lineage.
+- Each sealed evaluation split allows one confirmatory use across all lineages.
+  A second lineage may use an untouched split. A new lineage alone cannot reopen
+  TGT-TEST or any other consumed split.
 - POP-TEST-B is reserved for a materially changed second lineage. Its change log must
 be written before the look, and the person writing it may only have seen the
 aggregate gate report of look A.
@@ -284,6 +290,9 @@ POP-TEST-C.
   b. That split is defined in splits_v2 before any data from it is read.
 - Never redefine, shrink or re-partition a sealed set after any of its results has
 been seen.
+- Report inspected, independent and prospective measurements separately. A pooled
+  number that includes inspected games has a mixed designation. An empty target
+  test set cannot support an independent target claim.
 
 4.6 DSC pretraining overlap
 
@@ -330,7 +339,8 @@ after temperature calibration.
 │      │                          │ fix or regularisation                        │
 └──────┴──────────────────────────┴──────────────────────────────────────────────┘
 
-Temperature never changes the argmax, so T1–T4 cost no top-1.
+Fit temperature after expanding OTHER into legal-move logits. Positive scaling
+then preserves the full legal-move argmax under T1–T4.
 
 5.2 Checkpoint and hyper-parameter selection
 

@@ -322,9 +322,10 @@ Acceptance (record every output in PROGRESS.md):
 K9grUNXr --score-sindarov <s> --score-gukesh <g> --check-feed resolves the round.
 Once the game exists, it also resolves both players by FIDE ID and the Round "8.1"
 header (live_spectator.py:43). Before the game exists, record what it prints.
-4. Re-run the Game 1 simulation exactly as before (find the command through --help;
-the earlier run is in simulation_20261202T050334_859385Z). Its summary numbers must
-be identical.
+4. Recompute the exact Game 1 metrics from the archived predictions in
+simulation_20261202T050334_859385Z. Re-run the simulation to verify accounting,
+ordering and behavior. Record the observed fresh metrics separately because the live
+Stockfish search is nondeterministic.
 5. tests/cp4/test_v3_patch.py passes. It covers:
    - score-tuple equivalence for round 7;
    - rejection of invalid scores;
@@ -722,16 +723,18 @@ WP-16 Prospective protocol and v3 strict scoring [WP-13 for v4 parts; WP-03 for 
 parts]
 
 - scripts/v4_freeze.py --model ID --round N
-  - Appends to the hash-chained data/v4/prospective/freeze_ledger.jsonl: model id,
-weights hash, feature-config hash, code commit, frozen_at_utc.
+  - Commits the full freeze record, including preprocessing and code, weights,
+    calibration, engine settings, repertoire data and input manifests. Stage the
+    record explicitly if its directory is ignored. Record the commit and SHA-256
+    in data/v4/prospective/freeze_ledger.jsonl.
   - Refuses if now ≥ round start − 30 min, unless --late, which labels the record
 non-prospective.
   - Optional, owner's decision: publish the hash externally for a third-party
 timestamp.
 - scripts/v4_score_prospective.py --round N
   a. Loads the final PGN (WP-04).
-  b. For each version frozen for N, recomputes deterministic features for every
-target position and predicts.
+  b. For each version frozen for N, verifies the full committed freeze and predicts
+    from each lawful pre-move prefix. Reveal the current move only for scoring.
   c. Appends to data/v4/prospective/scores.jsonl.
   d. Writes data/v4/reports/prospective_round_N.md and the cumulative per-version
 report.
@@ -760,9 +763,11 @@ WP-18 Confirmatory tooling and G3 [WP-15/17] (Dec 4 coding; look on Dec 5)
 --criteria EXPERIMENTS§5.3
   - Writes data/v4/prereg/<id>_<ts>.json with the hashes, the analysis plan and the
 thresholds.
-  - Commits it to git before the look.
+  - Force-adds the preregistration when necessary and verifies the committed blob
+    before any label access.
 - scripts/v4_confirmatory.py --prereg FILE
-  - Checks the ledger (one look per split per lineage).
+  - Reserves every sealed split in the ledger as a single-use evaluation across
+    all lineages, before reading any sealed labels.
   - Computes every criterion.
   - Writes data/v4/reports/gate_G3_<date>.md.
   - Appends to the ledger.
