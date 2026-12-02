@@ -46,6 +46,10 @@ class MainlineBuilder(chess.pgn.GameBuilder):
     def begin_variation(self):
         return chess.pgn.SKIP
 
+    def end_variation(self):
+        # The parser closes skipped variations without a corresponding stack entry.
+        pass
+
     def handle_error(self, error):
         self.game.errors.append(error)
 

@@ -17,6 +17,7 @@ from .timecontrol import WCC_SLUG
 
 
 ROUND_ID = re.compile(r"[A-Za-z0-9]{8}")
+WCC_TOUR_ID = "qfkdt8mn"
 AUDIT = ROOT / "data/audit/audit_records.jsonl"
 ROUND_CACHE = DATA / "meta/rounds"
 
@@ -76,17 +77,22 @@ def _round_list(html, expected_id):
     return {}
 
 
+def _tour_id(html):
+    match = re.search(r'"tour"\s*:\s*\{\s*"id"\s*:\s*"([A-Za-z0-9]{8})"', html)
+    return match[1] if match else None
+
+
 def fetch_target_rounds(rows, run):
     """Fetch one public round list per target event and cache only timing metadata."""
     events = defaultdict(dict)
     for row in rows:
         if row["round_id"] and row["broadcast_slug"] != WCC_SLUG and (row["white_target"] or row["black_target"]):
             events[row["event_key"]][row["round_id"]] = row["round_url"]
-    known = {}
+    known, tours = {}, {}
     failures = 0
     with requests.Session() as session:
         session.headers["User-Agent"] = USER_AGENT
-        for key, rounds in sorted(events.items()):
+        for rounds in (events[key] for key in sorted(events)):
             remaining = set(rounds)
             for round_id, url in sorted(rounds.items()):
                 if round_id not in remaining:
@@ -95,15 +101,17 @@ def fetch_target_rounds(rows, run):
                 if path.exists():
                     cached = json.loads(path.read_text(encoding="utf-8"))
                     starts = cached["starts_at_ms"]
+                    tour_id = cached.get("tour_id")
                     run.artifact(path, input=True)
                 else:
                     try:
                         with public_get(session, url, run) as response:
                             response.raise_for_status()
                             starts = _round_list(response.text, round_id)
+                            tour_id = _tour_id(response.text) if starts else None
                     except requests.RequestException:
-                        starts = {}
-                    atomic_write_json(path, {"url": url, "starts_at_ms": starts})
+                        starts, tour_id = {}, None
+                    atomic_write_json(path, {"url": url, "starts_at_ms": starts, "tour_id": tour_id})
                     run.artifact(path)
                 if not starts:
                     failures += 1
@@ -112,8 +120,10 @@ def fetch_target_rounds(rows, run):
                 remaining.difference_update(starts)
                 known.update({key: datetime.fromtimestamp(value / 1000, timezone.utc).date()
                               for key, value in starts.items()})
+                if tour_id:
+                    tours.update(dict.fromkeys(starts, tour_id))
     run.log(f"Target round dates: {len(known):,} scheduled rounds resolved, {failures:,} event lookups fell back")
-    return known
+    return known, tours
 
 
 def twic_dates(run):
@@ -135,9 +145,20 @@ def twic_dates(run):
     return reported, len(twic_ids - open_ids)
 
 
-def assign(rows, verified, target_rounds, cross_check):
+def assign(rows, verified, target_rounds, cross_check, *, tours=None):
+    tours = tours or {}
+    groups = defaultdict(set)
+    for row in rows:
+        known_tour = WCC_TOUR_ID if row["broadcast_slug"] == WCC_SLUG else tours.get(row["round_id"])
+        if known_tour:
+            groups[row["event_key"]].add(known_tour)
     months, dates, rounds = {}, defaultdict(set), defaultdict(set)
     for row in rows:
+        group = groups.get(row["event_key"], set())
+        tour_id = tours.get(row["round_id"]) or (next(iter(group)) if len(group) == 1 else None)
+        row["tour_id"] = tour_id
+        if tour_id:
+            row["event_key"] = tour_id
         key = row["event_key"]
         months[key] = min(row["dump_month"], months.get(key, row["dump_month"]))
         if row["pgn_date"]:

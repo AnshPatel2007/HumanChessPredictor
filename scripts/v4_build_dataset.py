@@ -50,7 +50,7 @@ def stage(args, run):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("sources", "stage"))
+    parser.add_argument("command", nargs="?", default="all", choices=("all", "sources", "stage", "finalize"))
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--month")
     parser.add_argument("--resume", action="store_true")
@@ -58,11 +58,24 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         parser.error("use between one and four ingest workers")
+    if args.month and args.command != "stage":
+        parser.error("--month applies only to the stage command")
     with RunRecord(Path(__file__), vars(args)) as run:
-        if args.command == "sources":
+        from cp4.data.ledger import ANCHOR
+
+        if args.command in {"sources", "all"} and ANCHOR.exists():
+            raise FileExistsError("A split manifest is already frozen. Use its verified sources.")
+        if args.command in {"sources", "all"}:
             inventory(run)
-        else:
+        if args.command in {"stage", "all"}:
             stage(args, run)
+        if args.command in {"finalize", "all"}:
+            import pyarrow as arrow
+            from cp4.data.dataset import finalize
+
+            arrow.set_cpu_count(1)
+            arrow.set_io_thread_count(1)
+            finalize(run)
 
 
 if __name__ == "__main__":
