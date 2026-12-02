@@ -6,15 +6,16 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 16:53 CST)
+Current state (updated 2026-12-02 17:01 CST)
 
-- v3: code intact and idle at the orientation check. The wrapper limits production
-  predictions to rounds 1–7. Windows reports a zero AC sleep timeout.
+- v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
+  verified pre-game score, a Windows awake request and a separate receipt journal.
+  Windows reports a zero AC sleep timeout. The isolated startup probe has stopped.
 - Match: Game 7 was drawn. Sindarov leads 4.5–2.5 before Game 8. The source PGN
   and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 through WP-02 complete. The original v3 source is tagged
+- v4: WP-00 through WP-03 complete. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
 - Research verification:
@@ -42,7 +43,7 @@ Work-package checklist
 │ 02  │ Game 7 result,             │ 01         │ Done            │ 2.5–4.5     │
 │     │ match_state.json           │            │                 │ before G8   │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 03  │ Phase 0A v3 patch +        │ 01, 02     │ ☐               │             │
+│ 03  │ Phase 0A v3 patch +        │ 01, 02     │ Done            │ v3-live-0A  │
 │     │ acceptance                 │            │                 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │     │ Game-day runbook (per      │            │ ☐ G8 ☐ G9 ☐ G10 │             │
@@ -187,6 +188,45 @@ Results log (append-only)
   - Re-read the archived PGN and checked the sidecar digest. Wrong FIDE ID,
     wrong round and duplicate target board were rejected. Re-recording the draw
     was idempotent. Tested decisive-result color mapping and HTTP 429 backoff.
+- 2026-12-02 17:01 CST [23:01 UTC], WP-03 accepted. The pin checker verified
+  23,907 baseline source, runtime and data files and found differences only in
+  the two allowed legacy files. It skips 9,877 generated `.pyc` files whose
+  original bytes remain in the backup. The original wrappers were independently
+  rehashed in the rollback copy before recording the new pins.
+  - `live_spectator_unified.py` SHA-256 changed from
+    `2db2385248093ae7c495971b665ff73cec329938fd11bda32db864ed92e3dc44` to
+    `aed63a168ee40d4c7e5fc30b884ec1a0c91bd276f551996abf796d5d2078323a`.
+  - `chess_dashboard_v3.py` SHA-256 changed from
+    `8c2ff480eb87aac342bced4294e2b9b433bc0dddea6282389a4d1c4a68addcb6` to
+    `9a6ba611efdbc862d9d2ec428b24e6d8c3ea40271352af45a0c6375ea661a24c`.
+  - `backups/v3_2026-12-02/post0A_hashes.json` SHA-256
+    `3f0a9eae16f31f51fd562bb3e144958c5d72757eac9933f3cd813006b84d0f8f`.
+    It also pins `cp4/common/winpower.py`, used by the wrapper.
+  - Wrapper and dashboard self-tests passed. All 14 patch tests passed.
+    Dashboard HTTP integration verified live-first run order, simulation
+    selection by URL, and the `--journal` override.
+  - The documented `--live ... --check-feed` invocation now delegates to the
+    legacy read-only mode with `--live` removed. It returned 683 bytes, the
+    FIDE-confirmed Gukesh/White and Sindarov/Black board, zero plies and `*`.
+    Archiving the Game 8 placeholder separately confirmed `Round "8.1"`.
+    `--round-id` is required for new rounds, avoiding the legacy Game 7 default.
+  - The isolated Game 1 simulation verified 76 received, 1 skipped, 75 scored,
+    opening gate at ply 10, 66 context forecasts and zero extension failures.
+    Exact replay of the archived predictions reproduced all stored metrics.
+    Fresh V1 had 54/75 top-1 again, with top-3 68/75 versus 70/75 and LL
+    0.801387 versus 0.798239. V1 uses four Stockfish threads and a persistent
+    hash, so exact acceptance applies to the archived predictions only. The
+    fresh run checked behavior and sample accounting. DSC metrics were identical.
+    The comparison is in
+    `data/v4/runs/wp03_v3_smoke/20261202T225846_460894Z/comparison.json`
+    (SHA-256 `15c01b5f46ec29e18f769c3f760105fcd84c0cf85b27b726a4963df75b58728a`).
+  - A hidden background Game 8 smoke run outside the production journal tree
+    obtained the first forecast and fsynced `fetch_ok` and `observation` events.
+    Native `SetThreadExecutionState` verified `0x80000001` while active and
+    `0x80000000` after controlled shutdown. `powercfg /requests` was attempted
+    and requires administrator privileges on this host. Native API verification
+    substituted for that listing. Logs and hashes are in
+    `data/v4/runs/wp03_v3_smoke/20261202T230031_347509Z/run.json`.
 
 ### WP-00 code map
 

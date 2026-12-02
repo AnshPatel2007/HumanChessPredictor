@@ -1,2 +1,4 @@
 # The v3 runtime verifies SHA-256 over the original Python source bytes.
 /*.py -text
+/cp4/common/winpower.py -text
+/configs/v4/*.json text eol=lf

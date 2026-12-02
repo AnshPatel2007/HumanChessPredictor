@@ -102,9 +102,10 @@ class RunRecord:
         return self
 
     def log(self, message):
-        print(message, flush=True)
         self.log_file.write(f"{utc_now().isoformat()} {message}\n")
         self.log_file.flush()
+        encoding = sys.stdout.encoding or "utf-8"
+        print(message.encode(encoding, errors="backslashreplace").decode(encoding), flush=True)
 
     def artifact(self, path, *, input=False, digest=None):
         field = "input_sha256" if input else "output_sha256"

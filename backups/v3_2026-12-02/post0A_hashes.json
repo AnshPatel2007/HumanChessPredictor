@@ -1,0 +1,14 @@
+{
+  "baseline_manifest_sha256": "1e90d5fb70e7f053c24e0de1651c84bf8dda43276a1ea3e6fccc3d9698215ae9",
+  "before": {
+    "chess_dashboard_v3.py": "8c2ff480eb87aac342bced4294e2b9b433bc0dddea6282389a4d1c4a68addcb6",
+    "live_spectator_unified.py": "2db2385248093ae7c495971b665ff73cec329938fd11bda32db864ed92e3dc44"
+  },
+  "after": {
+    "live_spectator_unified.py": "aed63a168ee40d4c7e5fc30b884ec1a0c91bd276f551996abf796d5d2078323a",
+    "chess_dashboard_v3.py": "9a6ba611efdbc862d9d2ec428b24e6d8c3ea40271352af45a0c6375ea661a24c"
+  },
+  "added_runtime": {
+    "cp4/common/winpower.py": "abd42b3c58c23438b6167325866106184347fd4ef3ca4ef595721743a6a26e9d"
+  }
+}

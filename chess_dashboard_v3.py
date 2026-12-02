@@ -149,7 +149,7 @@ HTML=r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=v=>Number.isFinite(v)?(v*100).toFixed(2)+'%':'—',num=(v,d=2)=>Number.isFinite(v)?v.toFixed(d):'—',time=v=>Number.isFinite(v)?[Math.floor(v/3600),Math.floor(v/60)%60,Math.floor(v)%60].map(x=>String(x).padStart(2,'0')).join(':'):'Unknown';
-const name=x=>({gukesh:'Gukesh',sindarov:'Sindarov'}[x]||x||'Unknown');let state=null,selected=0,follow=true,run='',detail='',busy=false,version='';
+const name=x=>({gukesh:'Gukesh',sindarov:'Sindarov'}[x]||x||'Unknown');let state=null,selected=0,follow=true,run=new URLSearchParams(location.search).get('run')||'',detail='',busy=false,version='';
 function board(fen,uci){let arr=[];for(const c of fen.split(' ')[0]){if(c==='/')continue;if(/[1-8]/.test(c))arr.push(...Array(Number(c)).fill(''));else arr.push(c)}const g={K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟︎'};if(arr.length!==64){$('board').textContent='Invalid FEN';return} $('board').innerHTML=arr.map((p,i)=>{let file='abcdefgh'[i%8],rank=8-Math.floor(i/8),sq=file+rank;return `<div class="sq ${(i%8+Math.floor(i/8))%2?'dark':'light'} ${uci?.slice(0,2)===sq?'from':''} ${uci?.slice(2,4)===sq?'to':''}">${i%8===0?`<span class="coord">${rank}</span>`:''}${rank===1?`<span class="coord file">${file}</span>`:''}<span class="piece ${p&&p===p.toUpperCase()?'white':''}">${g[p]||''}</span></div>`}).join('')}
 function triples(labels,vals,fmt=pct){return `<div class="triple">${labels.map((l,i)=>`<div><small>${esc(l)}</small><b>${fmt(vals?.[i])}</b></div>`).join('')}</div>`}
 function perf(rows){let models=[['V1','v1'],['DSC','dsc'],['Adaptive','adaptive'],['Clock','clock'],['Match scenario','match_scenario']];let html='<table><thead><tr><th>Model</th><th>N</th><th>Top 1</th><th>Top 3</th><th>Top 5</th><th>Loss</th></tr></thead><tbody>';for(const [label,key] of models){let q=rows.map(p=>p.reveal?.active?(p.reveal[key]||p.context_reveal?.[key]):null).filter(Boolean),n=q.length;html+=`<tr><td>${label}</td><td>${n}</td><td>${pct(n?q.filter(x=>x.rank===1).length/n:NaN)}</td><td>${pct(n?q.filter(x=>x.rank<=3).length/n:NaN)}</td><td>${pct(n?q.filter(x=>x.rank<=5).length/n:NaN)}</td><td>${num(n?q.reduce((a,b)=>a+b.log_loss,0)/n:NaN,3)}</td></tr>`}return html+'</tbody></table>'}
@@ -195,6 +195,15 @@ $('prev').onclick=()=>choose(selected-1);$('next').onclick=()=>choose(selected+1
 async function refresh(){if(busy)return;busy=true;try{let list=await fetch('/api/runs',{cache:'no-store'}).then(x=>x.json());if(!list.length){$('status').textContent='No unified journals yet';return}if(!run||!list.includes(run)){run=list[0];version=''}if(Array.from($('runs').options).map(x=>x.value).join('|')!==list.join('|'))$('runs').innerHTML=list.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');$('runs').value=run;let res=await fetch('/api/state?run='+encodeURIComponent(run),{headers:version?{'If-None-Match':version}:{},cache:'no-store'});if(res.status!==304){if(!res.ok)throw Error(await res.text());let oldPly=state?.positions[selected]?.ply;state=await res.json();version=res.headers.get('ETag')||'';if(follow)selected=state.positions.length-1;else {let i=state.positions.findIndex(x=>x.ply===oldPly);if(i>=0)selected=i}render()}$('status').textContent='Local journal refreshed '+new Date().toLocaleTimeString()}catch(e){$('status').textContent='Read error: '+e.message}finally{busy=false}}refresh();setInterval(refresh,2000);setInterval(tickClocks,250);
 </script></body></html>'''
 
+def journal_runs(root, selected=None):
+    if selected is not None:
+        return {selected.parent.name or 'selected': selected.resolve()}
+    def priority(path):
+        name = path.parent.name
+        return (name.startswith('live_'), name.startswith('simulation_'), name)
+    return {path.parent.name: path for path in sorted(root.glob('*/events.jsonl'), key=priority, reverse=True)}
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--port',type=int,default=8765);p.add_argument('--journal',type=Path);p.add_argument('--no-browser',action='store_true');p.add_argument('--self-test',action='store_true');p.add_argument('--clock-test',action='store_true');args=p.parse_args()
     if args.clock_test:clock_self_test();return
@@ -207,8 +216,7 @@ def main():
             s=build_state(args.journal);print('Journal:',sum(not p.get('historical_only') for p in s['positions']),'predictions;',sum('reveal' in p for p in s['positions']),'reveals;',len(s['skipped']),'skipped')
         print('Dashboard journal parser self-tests passed');return
     def runs():
-        if args.journal:return {args.journal.parent.name or 'selected':args.journal.resolve()}
-        return {p.parent.name:p for p in sorted(ROOT.glob('*/events.jsonl'),reverse=True)}
+        return journal_runs(ROOT, args.journal)
     class Handler(BaseHTTPRequestHandler):
         def send(self,data,kind,status=200,etag=None):
             self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(data)))
