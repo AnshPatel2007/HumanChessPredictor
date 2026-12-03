@@ -953,6 +953,17 @@ Analysis Studio
   four tests. Desktop and phone screenshots are in
   `data/v4/diagnostics/studio_redesign/`.
 
+- 2026-12-03. Added a clearly labeled 2,000-node Stockfish score and
+  W/D/L estimate ahead of the configured Sandbox search. The same
+  one-thread Stockfish instance serves both stages. It can evaluate a
+  new board while DSC is running in its own process. Both bars retain
+  their shape during the wait and ease toward the next verified value.
+  Percentages and scores belong to the active position. Active Live
+  view checks the local journal every second. In the browser sample,
+  the first estimate arrived after 95 ms and the CPU human forecast
+  after 4.53 seconds. Verified the transition, provenance, out-of-date
+  value removal, and reduced-motion behavior.
+
 - 2026-12-03 14:01 CST. The active WP-15 worker had started before the
   controls shipped. It continued extraction after the operator's saved
   Safe Stop request at 13:42 CST. Verified the active deep-engine

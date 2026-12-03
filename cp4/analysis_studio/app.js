@@ -26,9 +26,10 @@ const notes = stored.notes && typeof stored.notes === "object" ? stored.notes : 
 const prefs = {...defaults, ...load(prefsKey, {})};
 let mode = "live", live = null, etag = "", follow = true, liveCursor = "0", sandboxCursor = stored.cursor ?? sandbox?.anchor;
 let connected = false, selectedTab = "moves", annotated = false, color = "rose";
-let busy = false, request = null, activeAnalysis = null, resolvePromotion = null, graphPoints = [], barPosition = null;
+let busy = false, request = null, activeAnalysis = null, resolvePromotion = null, graphPoints = [], displayedBars = null;
 const branchOpen = new Set();
 const engineResults = new Map();
+const quickResults = new Map();
 const forecastResults = new Map();
 const preferred = new Map();
 const rendered = new Map();
@@ -80,7 +81,7 @@ function sandboxInputs(node) {
   const clocks = node.clocks || {};
   const engineKey = JSON.stringify([position, prefs.budget, prefs.lines]);
   const forecastKey = JSON.stringify([position, profiles, ratings, clocks]);
-  return {engineKey, forecastKey, key: JSON.stringify([keyFor(node), engineKey, prefs.human && forecastKey]),
+  return {position, engineKey, forecastKey, key: JSON.stringify([keyFor(node), engineKey, prefs.human && forecastKey]),
     payload: {root: sandbox.root, moves: lineTo(node, sandbox), nodes: prefs.budget, lines: prefs.lines, profiles, ratings, clocks}};
 }
 
@@ -176,39 +177,64 @@ function promote(choices) {
   return new Promise((resolve) => { resolvePromotion = resolve; });
 }
 
+function waitingForAnalysis(node) {
+  if (node.result) return false;
+  if (mode === "live") return !!(connected && follow && live.round_id && live.result === "*" && node.id === live.latest);
+  const status = activeAnalysis?.key === sandboxInputs(node).key ? activeAnalysis : null;
+  return !status?.error && (prefs.automatic || !!status);
+}
+
 function evaluations(node, analysis) {
-  const best = analysis?.engine?.[0];
-  const outcome = analysis?.wdl?.length === 3 && analysis.wdl.every(Number.isFinite) ? analysis.wdl : null;
+  const scope = namespace(), position = exactPosition(study(), node);
+  const quick = mode === "sandbox" ? quickResults.get(position) : null;
+  const fullScore = analysis?.engine?.[0], best = fullScore || quick?.engine?.[0];
+  const quickScore = !fullScore && !!best;
+  const probabilities = analysis?.wdl || quick?.wdl;
+  const outcome = probabilities?.length === 3 && probabilities.every(Number.isFinite) ? probabilities : null;
+  const outcomeSource = analysis?.wdl ? analysis.wdl_source : quick?.wdl && "Stockfish WDL from the quick search";
+  const waiting = waitingForAnalysis(node);
+  const available = !!best && (best.mate != null || Number.isFinite(best.centipawns));
+  if (!changed("evaluations", [scope, position, prefs.flip, waiting, outcome, outcomeSource, quickScore, best?.mate, best?.centipawns])) return;
+
   const bar = el("wdl-bar");
   const evalBar = el("eval-bar");
-  const position = JSON.stringify([namespace(), exactPosition(study(), node), prefs.flip]);
-  if (!changed("evaluations", [position, outcome, analysis?.wdl_source, best?.mate, best?.centipawns])) return;
-  const samePosition = position === barPosition;
-  barPosition = position;
-  for (const track of [bar, evalBar]) {
-    track.classList.toggle("animated", samePosition);
-    track.classList.toggle("flipped", prefs.flip);
+  const continuous = displayedBars?.flip === prefs.flip && (displayedBars.scope === scope || displayedBars.position === position);
+  const previousWdl = continuous && displayedBars.wdl;
+  const previousEval = continuous && displayedBars.eval;
+  const waitingWdl = waiting && !outcome, waitingEval = waiting && !available;
+  const keepWdl = waitingWdl && previousWdl, keepEval = waitingEval && previousEval;
+  for (const [track, ready, pending, retained, drawn] of [
+    [bar, !!outcome, waitingWdl, keepWdl, previousWdl], [evalBar, available, waitingEval, keepEval, previousEval],
+  ]) {
+    track.classList.toggle("is-empty", !ready && !retained);
+    track.classList.toggle("is-pending", pending);
+    track.classList.toggle("animated", ready && drawn);
+    track.setAttribute("aria-busy", pending);
   }
-  bar.classList.toggle("is-empty", !outcome);
+  bar.classList.toggle("flipped", prefs.flip);
+  displayedBars = {scope, position, flip: prefs.flip, wdl: !!outcome || keepWdl, eval: available || keepEval};
+
   const labels = ["White win", "Draw", "Black win"];
   for (const [index, id] of ["wdl-white", "wdl-draw", "wdl-black"].entries()) {
     const segment = el(id);
     const value = outcome?.[index] ?? 0;
-    segment.style.setProperty("--fraction", value * 100 + "%");
+    if (!keepWdl) segment.style.setProperty("--fraction", value * 100 + "%");
     segment.firstElementChild.textContent = value >= .045 ? percent(value, 0) : "";
     segment.title = outcome ? labels[index] + " " + percent(value) : "";
   }
-  const summary = outcome ? labels.map((label, index) => label + " " + percent(outcome[index])).join(" · ") : "Outcome probabilities unavailable";
+  const summary = outcome ? labels.map((label, index) => label + " " + percent(outcome[index])).join(" · ") :
+    waitingWdl ? "Calculating outcome probabilities…" : "Outcome probabilities unavailable";
   text("outcome-summary", summary);
   bar.title = summary;
   bar.setAttribute("aria-label", summary);
-  text("wdl-name", outcome ? analysis.wdl_source === "Human outcome model" ? "Human" : "Engine" : "—");
-  el("wdl-name").title = outcome ? analysis.wdl_source || "Outcome probabilities" : "";
+  text("wdl-name", outcome ? outcomeSource === "Human outcome model" ? "Human" : "Engine" : "—");
+  el("wdl-name").title = outcome ? outcomeSource || "Outcome probabilities" : "";
+  text("eval-name", quickScore ? "Quick" : "Stockfish");
   const white = el("eval-white"), score = el("eval-value");
-  const available = !!best && (best.mate != null || Number.isFinite(best.centipawns));
   const value = best?.mate ?? best?.centipawns;
-  evalBar.classList.toggle("is-empty", !available);
-  white.style.height = !available ? "0" : (best.mate != null ? value > 0 ? 100 : 0 : 50 + 49 * Math.tanh(value / 450)) + "%";
+  if (!keepEval) {
+    white.style.height = !available ? "0" : (best.mate != null ? value > 0 ? 100 : 0 : 50 + 49 * Math.tanh(value / 450)) + "%";
+  }
   white.style.top = prefs.flip ? "0" : "auto";
   white.style.bottom = prefs.flip ? "auto" : "0";
   const favorsWhite = value >= 0;
@@ -217,10 +243,11 @@ function evaluations(node, analysis) {
   score.style.bottom = available && !placeTop ? "3px" : "auto";
   score.className = available ? favorsWhite ? "" : "black" : "na";
   text("eval-value", evalText(best));
-  const description = !available ? "Stockfish evaluation unavailable" : best.mate != null ?
+  const description = !available ? waitingEval ? "Stockfish is evaluating this position" : "Stockfish evaluation unavailable" : best.mate != null ?
     `${favorsWhite ? "White" : "Black"} can mate in ${Math.abs(value)}` : "Stockfish evaluation from White’s perspective " + evalText(best);
-  evalBar.setAttribute("aria-label", description);
-  evalBar.title = description;
+  const label = quickScore ? "Preliminary search · " + description : description;
+  evalBar.setAttribute("aria-label", label);
+  evalBar.title = label;
 }
 
 function evalText(line) {
@@ -686,7 +713,7 @@ async function addLine(moves) {
 function scheduleAnalysis(force = false) {
   const node = current();
   if (mode !== "sandbox" || !node || node.result || (!prefs.automatic && !force)) return;
-  const {engineKey, forecastKey, key, payload} = sandboxInputs(node);
+  const {position, engineKey, forecastKey, key, payload} = sandboxInputs(node);
   const needEngine = force || !engineResults.has(engineKey);
   const needForecast = prefs.human && (force || !forecastResults.has(forecastKey));
   if ((!needEngine && !needForecast) || (request && activeAnalysis?.key === key)) return;
@@ -694,25 +721,26 @@ function scheduleAnalysis(force = false) {
   const controller = new AbortController();
   request = controller;
   activeAnalysis = {key, message: needEngine ? "Evaluating with Stockfish…" : "Generating human forecast…"};
+  renderBoard();
   renderForecast();
   const stillCurrent = () => request === controller && mode === "sandbox" && sandboxInputs(current()).key === key;
 
-  async function fetchAnalysis(predict) {
+  async function fetchAnalysis(path, body, retries = 24) {
     for (let attempt = 0; stillCurrent(); attempt++) {
       try {
-        const result = await post("/api/analyze", {...payload, predict}, controller.signal);
+        const result = await post(path, body, controller.signal);
         if (result.fen !== node.fen || (node.position_key && result.position_key !== node.position_key)) {
           throw Error("Analysis returned a different position. Retry to analyze this board.");
         }
         return result;
       } catch (error) {
         if (!stillCurrent()) return null;
-        if (error.status !== 409 || attempt >= 24) throw error;
-        if (attempt === 2) {
+        if (error.status !== 409 || attempt >= retries) throw error;
+        if (attempt === 4) {
           activeAnalysis.message = "Waiting for the previous search to finish…";
           renderForecast();
         }
-        await new Promise((resolve) => setTimeout(resolve, Math.min(1800, 500 * (attempt + 1))));
+        await new Promise((resolve) => setTimeout(resolve, attempt < 4 ? 80 * (attempt + 1) : Math.min(1800, 320 * (attempt - 2))));
       }
     }
     return null;
@@ -721,14 +749,26 @@ function scheduleAnalysis(force = false) {
   async function analyze() {
     try {
       if (needEngine) {
-        const engine = await fetchAnalysis(false);
+        if (!engineResults.has(engineKey)) {
+          if (!quickResults.has(position)) {
+            const quick = await fetchAnalysis("/api/quick-eval", {root: payload.root, moves: payload.moves}, 2).catch(() => null);
+            if (!stillCurrent()) return;
+            if (quick?.engine?.length) remember(quickResults, position, quick);
+          }
+          if (quickResults.has(position)) {
+            activeAnalysis.message = "Quick Stockfish evaluation · refining…";
+            renderBoard();
+            renderForecast();
+          }
+        }
+        const engine = await fetchAnalysis("/api/analyze", {...payload, predict: false});
         if (!engine || !stillCurrent()) return;
         remember(engineResults, engineKey, engine);
       }
       if (needForecast) {
         activeAnalysis = {key, message: "Generating human forecast…"};
         render();
-        const result = await fetchAnalysis(true);
+        const result = await fetchAnalysis("/api/analyze", {...payload, predict: true});
         if (!result || !stillCurrent()) return;
         if (result.model_error) throw Error(result.model_error);
         const humanWdl = result.wdl_source === "Human outcome model";
@@ -743,7 +783,7 @@ function scheduleAnalysis(force = false) {
     }
     render();
   }
-  controller.timer = setTimeout(analyze, 165);
+  controller.timer = setTimeout(analyze, needEngine ? 40 : 165);
 }
 
 function championshipRatings() {
@@ -777,7 +817,8 @@ async function readLive() {
     connected = false;
     if (mode === "live") render();
   }
-  setTimeout(readLive, document.hidden ? 12000 : 3500);
+  const followingGame = mode === "live" && follow && live?.round_id && live.result === "*";
+  setTimeout(readLive, document.hidden ? 12000 : followingGame ? 1000 : 3500);
 }
 
 function applyPrefs() {

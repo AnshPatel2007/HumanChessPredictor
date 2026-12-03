@@ -1,5 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
-from threading import Thread
+from threading import Event, Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -9,7 +10,7 @@ import pytest
 from cp4.common.io import append_jsonl_fsync, atomic_write_json
 from scripts import v4_analysis_studio as http
 from scripts import v4_studio_data as studio
-from scripts.v4_studio_engine import Analyzer
+from scripts.v4_studio_engine import Analyzer, QUICK_NODES
 
 
 def test_pgn_round_trip_preserves_alternative_lines_and_annotations():
@@ -75,6 +76,41 @@ def test_sandbox_caches_engine_and_human_forecasts_by_their_own_inputs(monkeypat
         assert deeper["engine"] == [160_000] and len(engine_calls) == 2 and len(human_calls) == 1
         analyzer.query({**request, "predict": True, "clocks": {"white": 120}})
         assert len(engine_calls) == 2 and len(human_calls) == 2
+    finally:
+        if analyzer.timer:
+            analyzer.timer.cancel()
+
+
+def test_quick_scores_current_history_while_the_previous_human_policy_runs(monkeypatch):
+    analyzer = Analyzer()
+    started, release = Event(), Event()
+
+    def policy(board, ratings):
+        started.set()
+        assert release.wait(3)
+        return [], "cpu"
+
+    def search(board, nodes, count, position):
+        return {"fen": board.fen(), "position_key": position, "budget": nodes, "lines": count}
+
+    monkeypatch.setattr(analyzer, "human_policy", policy)
+    monkeypatch.setattr(analyzer, "analyze_engine", search)
+    monkeypatch.setattr(analyzer, "score_forecast", lambda *_: {"v1": ["e4"]})
+    request = {"root": chess.STARTING_FEN, "moves": [], "nodes": 50_000, "lines": 3, "predict": True,
+               "profiles": {"white": "gukesh", "black": "sindarov"}}
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            previous = pool.submit(analyzer.query, request)
+            try:
+                assert started.wait(2)
+                quick = analyzer.quick({"root": request["root"], "moves": ["e2e4"]})
+                expected = studio.replay(request["root"], ["e2e4"])
+                assert quick == {"fen": expected.fen(), "position_key": studio.position_key(expected),
+                                 "budget": QUICK_NODES, "lines": 1}
+                assert not previous.done()
+            finally:
+                release.set()
+            assert previous.result(timeout=3)["v1"] == ["e4"]
     finally:
         if analyzer.timer:
             analyzer.timer.cancel()

@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from threading import Lock, Timer
+from threading import Lock, Timer, current_thread
 from types import SimpleNamespace
 
 import chess.engine
@@ -21,6 +21,7 @@ from scripts.v4_studio_data import PLAYER_NAMES, ReadOnlyRecord, lines_for, outc
 
 
 BUDGETS = (10_000, 50_000, 160_000)
+QUICK_NODES = 2_000
 LOW_PRIORITY = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 
 
@@ -61,6 +62,7 @@ def available_device():
 class Analyzer:
     def __init__(self):
         self.lock = Lock()
+        self.forecast_lock = Lock()
         self.engine = self.theta = self.config = self.outcome = self.timer = None
         self.engine_cache = OrderedDict()
         self.forecast_cache = OrderedDict()
@@ -72,7 +74,16 @@ class Analyzer:
 
     def expire(self):
         with self.lock:
-            self.release()
+            if self.timer is current_thread():
+                self.release()
+                self.timer = None
+
+    def keep_engine_warm(self):
+        if self.timer is not None:
+            self.timer.cancel()
+        self.timer = Timer(65, self.expire)
+        self.timer.daemon = True
+        self.timer.start()
 
     def prepare_engine(self):
         from cp4.legacy.v1_model import load_frozen
@@ -128,20 +139,13 @@ class Analyzer:
                 ratings[side + "_elo"] = elo
             if type(clock) in (int, float) and 0 <= clock <= 86_400:
                 clocks[color] = clock
-        position = position_key(board)
-        search = (position, nodes, lines)
-        forecast = sha256_obj([position, profiles, ratings, clocks[chess.WHITE], clocks[chess.BLACK]])
-        if not self.lock.acquire(blocking=False):
-            raise Busy("The previous position is still being analyzed.")
+        result = self.engine_result(board, nodes, lines)
+        if not with_model or board.outcome(claim_draw=False) is not None:
+            return result
+        forecast = sha256_obj([result["position_key"], profiles, ratings, clocks[chess.WHITE], clocks[chess.BLACK]])
+        if not self.forecast_lock.acquire(blocking=False):
+            raise Busy("The previous human forecast is still running.")
         try:
-            if search not in self.engine_cache:
-                self.engine_cache[search] = self.analyze_engine(board, nodes, lines, position)
-                if len(self.engine_cache) > 64:
-                    self.engine_cache.popitem(last=False)
-            self.engine_cache.move_to_end(search)
-            result = self.engine_cache[search]
-            if not with_model or board.outcome(claim_draw=False) is not None:
-                return result
             if forecast not in self.forecast_cache:
                 human = self.analyze_forecast(board, profiles, ratings, clocks)
                 if human.get("model_error"):
@@ -152,11 +156,26 @@ class Analyzer:
             self.forecast_cache.move_to_end(forecast)
             return {**result, **self.forecast_cache[forecast]}
         finally:
-            if self.timer is not None:
-                self.timer.cancel()
-            self.timer = Timer(65, self.expire)
-            self.timer.daemon = True
-            self.timer.start()
+            self.forecast_lock.release()
+
+    def quick(self, request):
+        board = replay(request["root"], request["moves"])
+        return self.engine_result(board, QUICK_NODES, 1)
+
+    def engine_result(self, board, nodes, lines):
+        position = position_key(board)
+        search = (position, nodes, lines)
+        if not self.lock.acquire(blocking=False):
+            raise Busy("Stockfish is finishing another search.")
+        try:
+            if search not in self.engine_cache:
+                self.engine_cache[search] = self.analyze_engine(board, nodes, lines, position)
+                if len(self.engine_cache) > 64:
+                    self.engine_cache.popitem(last=False)
+            self.engine_cache.move_to_end(search)
+            return self.engine_cache[search]
+        finally:
+            self.keep_engine_warm()
             self.lock.release()
 
     def analyze_engine(self, board, nodes, count, position):
@@ -181,29 +200,34 @@ class Analyzer:
         mover = profiles.get("white" if board.turn else "black")
         if mover is None:
             return {"model_error": "Choose the profile for the side to move to run the human-move model."}
-        result = {}
         try:
-            from adaptive_predictor import prediction
-            engine = self.prepare_engine()
+            # DSC runs in its own process. Keep Stockfish available for the next board during inference.
             moves, device = self.human_policy(board, ratings)
-
-            class PositionPolicy:
-                def predict(self, position, **_kwargs):
-                    if position.fen() != board.fen() or position.move_stack != board.move_stack:
-                        raise ValueError("The verified DSC policy has a different history.")
-                    return SimpleNamespace(moves=moves)
-
-            engine.configure({"Clear Hash": None})
-            legal, v1, dsc, _ = prediction(board, mover, clocks[board.turn], ratings, PositionPolicy(), engine, self.theta, self.config["nodes"])
-            candidates = [{"uci": move.uci(), "v1": float(a), "dsc": float(b)} for move, a, b in zip(legal, v1, dsc, strict=True)]
-            v1_policy, dsc_policy = policy(board, candidates, "v1"), policy(board, candidates, "dsc")
-            if not v1_policy or not dsc_policy:
-                raise ValueError("The forecast did not cover the legal moves for this position.")
-            result.update(v1=v1_policy, dsc=dsc_policy)
-            result.update(profile=PLAYER_NAMES[mover], device=device)
+            with self.lock:
+                try:
+                    return self.score_forecast(board, mover, profiles, ratings, clocks, moves, device)
+                finally:
+                    self.keep_engine_warm()
         except (OSError, ValueError, RuntimeError, chess.engine.EngineError, TimeoutError) as error:
-            result["model_error"] = str(error)
-            return result
+            return {"model_error": str(error)}
+
+    def score_forecast(self, board, mover, profiles, ratings, clocks, moves, device):
+        from adaptive_predictor import prediction
+
+        class PositionPolicy:
+            def predict(self, position, **_kwargs):
+                if position.fen() != board.fen() or position.move_stack != board.move_stack:
+                    raise ValueError("The verified DSC policy has a different history.")
+                return SimpleNamespace(moves=moves)
+
+        engine = self.prepare_engine()
+        engine.configure({"Clear Hash": None})
+        legal, v1, dsc, _ = prediction(board, mover, clocks[board.turn], ratings, PositionPolicy(), engine, self.theta, self.config["nodes"])
+        candidates = [{"uci": move.uci(), "v1": float(a), "dsc": float(b)} for move, a, b in zip(legal, v1, dsc, strict=True)]
+        v1_policy, dsc_policy = policy(board, candidates, "v1"), policy(board, candidates, "dsc")
+        if not v1_policy or not dsc_policy:
+            raise ValueError("The forecast did not cover the legal moves for this position.")
+        result = {"v1": v1_policy, "dsc": dsc_policy, "profile": PLAYER_NAMES[mover], "device": device}
         if set(profiles) == {"white", "black"} and profiles["white"] != profiles["black"]:
             try:
                 from analyze_match_pressure import model_wdl

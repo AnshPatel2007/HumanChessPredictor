@@ -39,7 +39,8 @@ def serve(port, live=None, engine=None, *, assets=ASSETS):
     live = live or LiveGames()
     engine = engine or Analyzer()
     operations = {"/api/move": position, "/api/import": lambda data: import_study(data["kind"], data["text"]),
-                  "/api/export": lambda data: {"pgn": export_study(data)}, "/api/line": variation, "/api/analyze": engine.query}
+                  "/api/export": lambda data: {"pgn": export_study(data)}, "/api/line": variation,
+                  "/api/quick-eval": engine.quick, "/api/analyze": engine.query}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
