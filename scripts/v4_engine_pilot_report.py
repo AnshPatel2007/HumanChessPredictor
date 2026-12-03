@@ -114,21 +114,25 @@ def summarize(seeds):
 
 
 def measurements(prereg, phase, run):
-    samples, results = {}, {}
+    samples, results, provenance = {}, {}, {}
     for arm in prereg["arms"]:
         samples[arm] = {group: [] for group in GROUPS}
         results[arm] = {group: [] for group in GROUPS}
+        provenance[arm] = []
         for seed in prereg["training"]["seeds"]:
             path = PILOT_RUNS / phase / arm / f"seed_{seed}"
             result = extract.configuration(path / "result.json")
             run.artifact(path / "result.json", input=True)
+            provenance[arm].append({"seed": seed, "model_id": result["model_id"], "model_sha256": result["model_sha256"],
+                                    "selected_epoch": result["selected_epoch"], "predictions_sha256": result["prediction_sha256"]})
             for group in GROUPS:
                 artifact = path / f"{group}.parquet"
                 if sha256_file(artifact) != result["prediction_sha256"][group]:
                     raise ValueError(f"Pilot prediction digest changed at {artifact}")
                 samples[arm][group].append(pq.read_table(artifact).to_pylist())
                 results[arm][group].append(result["results"][group])
-    return samples, {arm: {group: summarize(seeds) for group, seeds in groups.items()} for arm, groups in results.items()}
+    means = {arm: {group: summarize(seeds) for group, seeds in groups.items()} for arm, groups in results.items()}
+    return samples, means, provenance
 
 
 def decisions(samples, results, prereg, phase):
@@ -185,13 +189,14 @@ def main():
         prereg = extract.configuration(extract.PILOT)
         run.artifact(extract.PILOT, input=True)
         verify_paired_tensors(prereg, phase)
-        samples, results = measurements(prereg, phase, run)
+        samples, results, provenance = measurements(prereg, phase, run)
         comparisons, choice = decisions(samples, results, prereg, phase)
         timing = extraction_times(phase)
         dsc = reference_dsc(phase)
         path = DATA / "reports" / f"E3_engine_pilot_{phase}_{utc_stamp(run.start)}.json"
         atomic_write_json(path, {"phase": phase, "scope": "inspected development", "results": results,
                                  "identical_positions_candidates_and_dsc": True, "extraction_timing": timing, "DSC": dsc,
+                                 "models": provenance,
                                  "paired": comparisons, "decision": choice})
         lines = ["# Engine budget pilot", "", f"{phase.capitalize()} stage. Inspected development results.", "",
                  "| Arm | Split | Positions | Events | Top-1 | Calibrated log loss | ECE | Coverage |",

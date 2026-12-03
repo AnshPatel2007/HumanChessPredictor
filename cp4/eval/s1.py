@@ -6,7 +6,7 @@ from itertools import product
 import numpy as np
 from scipy.special import logsumexp
 
-from cp4.common.hashing import sha256_obj
+from cp4.common.hashing import sha256_file, sha256_obj
 from cp4.common.io import atomic_write_json, atomic_write_text
 from cp4.common.paths import DATA
 from cp4.common.runrec import utc_stamp
@@ -169,6 +169,9 @@ def run_s1(window, progress, run, device):
     verdict = gate(pop, target, final["log_loss"] - baselines["POP-VAL"]["dsc"]["log_loss"], final["ece"])
     report = {"gate": verdict, "scope": "inspected development and retrospective", "winning_family": winner,
               "model_ids": [entry["model_id"] for entry in models[winner]], "baselines": baselines,
+              "model_checkpoints": [{"model_id": entry["model_id"], "weights_sha256": entry["weights_sha256"],
+                                     "result_sha256": sha256_file(loop.MODELS / entry["model_id"] / "result.json")}
+                                    for entry in models[winner]],
               "E4a": family_results, "selection": rule_log, "E6a": ablations, "E-LC": _curve_summary(curves),
               "E-ERR": error_tables, "results": target_metrics, "ensembles": ensembles,
               "ensemble_temperature": ensemble_temperature, "per_player": scored,
