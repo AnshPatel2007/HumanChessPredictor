@@ -1,0 +1,15 @@
+{
+  "arm": "cheap",
+  "recipe": {
+    "root_nodes": 50000,
+    "root_multipv": 1,
+    "candidate_nodes": 30000
+  },
+  "pilot_report": "data\\v4\\reports\\E3_engine_pilot_extended_20261203T092551_378031Z.json",
+  "pilot_report_sha256": "6c16749cc570b89ce0871169a09d25e00757cb5417ca3ee4e93f1ddf53beaf2e",
+  "decision": {
+    "status": "selected",
+    "candidate": "cheap",
+    "further_pilot_signal": true
+  }
+}
