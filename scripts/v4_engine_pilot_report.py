@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cp4.common.hashing import sha256_file
 from cp4.common.io import atomic_write_json, atomic_write_text
-from cp4.common.paths import DATA, ROOT
+from cp4.common.paths import CONFIGS, DATA, ROOT
 from cp4.common.runrec import RunRecord, utc_stamp
 from cp4.eval.bootstrap import paired_mean_delta
 from cp4.eval.compare import cluster_key
@@ -101,9 +101,9 @@ def paired(a, b, *, target=None, phase_label=None, unit="event"):
         b = [[series[i] for i in include] for series in b]
         if not include:
             return None
-    hits = lambda series: np.asarray([[row["hit"] for row in rows] for rows in series], dtype=np.float64)
+    hits = lambda series: np.asarray([[row["hit"] for row in rows] for rows in series], dtype=np.int64)
     deltas = hits(a) - hits(b)
-    diff = paired_mean_delta(deltas.mean(axis=0), [cluster_key(row, unit) for row in a[0]])
+    diff = paired_mean_delta(deltas.sum(axis=0), [cluster_key(row, unit) for row in a[0]], trials=len(deltas))
     return {**diff, "cluster_unit": unit, "seed_deltas": deltas.mean(axis=1).tolist(),
             "seed_sd": float(deltas.mean(axis=1).std(ddof=1))}
 
@@ -183,7 +183,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extended", action="store_true")
     parser.add_argument("--publish", action="store_true", help="Write the S1 recipe once the pilot permits selection")
+    parser.add_argument("--publish-wp15", action="store_true", help="Record the corrected WP-15 decision separately from S1")
     args = parser.parse_args()
+    if args.publish_wp15 and (args.publish or not args.extended):
+        parser.error("--publish-wp15 requires --extended and preserves the S1 choice")
     phase = "extended" if args.extended else "primary"
     with RunRecord(Path(__file__), vars(args)) as run:
         prereg = extract.configuration(extract.PILOT)
@@ -224,14 +227,15 @@ def main():
         atomic_write_text(path.with_suffix(".md"), "\n".join(lines) + "\n")
         run.artifact(path)
         run.artifact(path.with_suffix(".md"))
-        if choice["status"] == "selected" and args.publish:
-            if extract.S1_CONFIG.exists():
+        if choice["status"] == "selected" and (args.publish or args.publish_wp15):
+            selected = CONFIGS / "engine_wp15.json" if args.publish_wp15 else extract.S1_CONFIG
+            if selected.exists():
                 raise FileExistsError("An S1 engine recipe has already been recorded")
             candidate = choice["candidate"]
-            atomic_write_json(extract.S1_CONFIG, {"arm": candidate, "recipe": prereg["arms"][candidate],
+            atomic_write_json(selected, {"arm": candidate, "recipe": prereg["arms"][candidate],
                                                   "pilot_report": str(path.relative_to(ROOT)),
                                                   "pilot_report_sha256": sha256_file(path), "decision": choice})
-            run.artifact(extract.S1_CONFIG)
+            run.artifact(selected)
         run.log(f"Pilot {phase} decision: {choice}. Report {path.name}")
 
 

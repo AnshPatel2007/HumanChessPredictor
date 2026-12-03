@@ -1,0 +1,15 @@
+{
+  "arm": "deep",
+  "recipe": {
+    "root_nodes": 500000,
+    "root_multipv": 5,
+    "candidate_nodes": 200000
+  },
+  "pilot_report": "data\\v4\\reports\\E3_engine_pilot_extended_20261203T134331_651503Z.json",
+  "pilot_report_sha256": "97f0cc0b4b45488f98a0f7da084d5877cf8cbb0c90a42a1aeefd5a1f6debcc2f",
+  "decision": {
+    "status": "selected",
+    "candidate": "deep",
+    "further_pilot_signal": true
+  }
+}
