@@ -284,12 +284,12 @@ def queue(config, campaign_id, snapshot, run, progress):
     while True:
         day = unfinished_game()
         if day is not None:
-            if monotonic() - recent_archives.get(day["round"], -900) >= 600:
+            if not guard.championship_managed() and monotonic() - recent_archives.get(day["round"], -900) >= 600:
                 recent_archives[day["round"]] = monotonic()
                 if archive_finished_round(day, run):
                     continue
             progress.write(force=True, state="waiting", dataset=f"Game {day['round']} compute blackout",
-                           error="Waiting for the verified public result and V3 final report")
+                           error="Waiting for the verified public result and final accuracy report")
             sleep(ADMISSION_INTERVAL)
             continue
         try:

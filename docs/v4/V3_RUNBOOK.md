@@ -1,5 +1,40 @@
 # Championship v3 runbook
 
+Use the [supervised live dashboard](http://127.0.0.1:8767/) during the
+championship. It follows the verified game and session after a restart. The
+[V4 training dashboard](http://127.0.0.1:8766/) shows the worker's checkpoints
+and blackout wait. The supervisor logs failures under
+`data/v4/championship/logs/` and exposes its current status at
+`/api/supervisor` on the live dashboard.
+
+The supervisor preflights the game 80 minutes before the scheduled start. It
+matches the published Lichess start and round ID to the committed FIDE
+calendar, verifies both players by FIDE ID, and reconstructs the standings
+from checksummed public PGNs. It verifies or commits the frozen pipeline
+record before the deadline and launches the spectator 35 minutes before the
+game, after the V4 worker has exited at the 07:15 Central checkpoint cutoff.
+It adopts an already running, matching spectator session. Forecasts are
+checked against the current legal board and feed receipts.
+
+At the end, the supervisor verifies and archives the public PGN, then
+publishes `data/v4/reports/v3_live_roundNN.json` and the cumulative report.
+The strict score uses receipt times across sessions and excludes moves
+already revealed. V4 can resume when the final PGN and report verify
+against the supervisor's completion record. Rest days and classical rounds
+cancelled by a clinch require no action. A 7–7 tiebreak remains on hold
+pending a verified rapid-play schedule and release.
+
+When restoring the service manually, run this command once from the repo.
+An OS lock prevents a second supervisor from managing the same match.
+Windows Task Scheduler also starts `ChessPredictor Championship Supervisor`
+at user logon and retries process failures.
+
+```powershell
+Start-Process .\.venv\Scripts\python.exe -ArgumentList '-B scripts/v4_championship.py' -WindowStyle Hidden
+```
+
+## Official schedule
+
 The classical games start at 08:00 Central (14:00 UTC). Use the public Lichess
 board and the official FIDE schedule to verify each game before launch. FIDE
 lists Dec 12 as conditional, with the tiebreak start time still TBD as of
@@ -18,7 +53,10 @@ Dec 2. [FIDE schedule](https://worldchampionship.fide.com/schedule)
 Dec 5 and 9 are rest days. Later games are conditional on the match continuing.
 The round IDs were checked against Lichess's round list. [Lichess broadcast](https://lichess.org/broadcast/fide-world-chess-championship-2026/game-8/K9grUNXr)
 
-## Before the game
+## Manual fallback before the game
+
+Use this section when restoring the supervised service is unavailable.
+An existing Game 8 spectator session can be adopted on restart.
 
 Keep the laptop on AC. The Dec 2 preflight found Windows' current AC sleep
 timeout set to zero. Long research jobs checkpoint and exit by 07:15 Central.
@@ -79,7 +117,7 @@ smoke run verified activation and release using the Windows API.
 When a v4 model qualifies for prospective scoring, freeze its complete pipeline
 through WP-16 by 07:30 Central and record its immutable freeze reference.
 
-## During and after the game
+## Manual fallback during and after the game
 
 - Watch the run log and the linked feed journal under `data/v4/live_v3_feed/`.
   Feed timestamps represent local receipt. Keep game-day research within the

@@ -4,6 +4,7 @@ import argparse
 import io
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,7 +12,10 @@ from urllib.parse import urlsplit
 import chess.pgn
 import requests
 
-from v4_run_record import (
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.v4_run_record import (
     ROOT, RunRecord, atomic_write_bytes, atomic_write_json, display_path, exclusive_file_lock,
     sha256_file, utc_now, utc_stamp,
 )

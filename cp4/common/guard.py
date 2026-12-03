@@ -4,8 +4,9 @@ from datetime import date, datetime, time
 import json
 from zoneinfo import ZoneInfo
 
+from .hashing import sha256_file
 from .io import append_jsonl_fsync
-from .paths import CONFIGS, DATA, LEGACY_MODELS
+from .paths import CONFIGS, DATA, LEGACY_MODELS, ROOT
 from .runrec import utc_now
 
 
@@ -13,6 +14,7 @@ SCHEDULE = CONFIGS / "schedule.json"
 MATCH_STATE = CONFIGS / "match_state.json"
 LIVE_RUNS = LEGACY_MODELS / "live_spectator_unified"
 OVERRIDE_LOG = DATA / "logs/heavy_window_overrides.jsonl"
+CHAMPIONSHIP = DATA / "championship"
 FINAL_RESULTS = {"1-0", "0-1", "1/2-1/2"}
 
 
@@ -48,6 +50,17 @@ def _finished(day, state):
     result = state.get("results", {}).get(str(day["round"]), {}).get("result")
     if result not in FINAL_RESULTS:
         return False
+    if championship_managed():
+        try:
+            receipt = _read(CHAMPIONSHIP / f"round{day['round']:02}_complete.json")
+            source = state["sources"][str(day["round"])]
+            report = DATA / "reports" / f"v3_live_round{day['round']:02}.json"
+            return (receipt["round_id"] == day["round_id"] and receipt["result"] == result
+                    and receipt["pgn_sha256"] == source["sha256"]
+                    and sha256_file(ROOT / source["pgn"]) == source["sha256"]
+                    and sha256_file(report) == receipt["report_sha256"])
+        except (OSError, ValueError, KeyError):
+            return False
     for path in LIVE_RUNS.glob("live_*/live_report.json"):
         try:
             with path.with_name("events.jsonl").open(encoding="utf-8") as stream:
@@ -63,6 +76,10 @@ def _finished(day, state):
     return False
 
 
+def championship_managed():
+    return (CHAMPIONSHIP / "enabled.json").is_file()
+
+
 def is_game_day(now=None):
     schedule, local, state = _inputs(now)
     return any(day["date"] == local.date().isoformat() for day in _eligible_days(schedule, state))
@@ -71,10 +88,10 @@ def is_game_day(now=None):
 def in_blackout(now=None):
     schedule, local, state = _inputs(now)
     start = time.fromisoformat(schedule["blackout_start"])
-    if local.time() < start:
-        return False
-    return any(day["date"] == local.date().isoformat() and not _finished(day, state)
-               for day in _eligible_days(schedule, state))
+    today = local.date().isoformat()
+    managed = championship_managed()
+    return any((day["date"] == today and local.time() >= start or managed and day["date"] < today)
+               and not _finished(day, state) for day in _eligible_days(schedule, state))
 
 
 def stop_deadline(now=None):

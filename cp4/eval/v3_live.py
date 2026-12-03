@@ -50,7 +50,7 @@ def timing_status(stamp, ply, fen_sha1, seen):
     return "eligible"
 
 
-def score(events, receipt_events, game):
+def score(events, receipt_events, game, *, known_receipts=()):
     seen = observations(receipt_events)
     official = list(final_positions(game))
     classifications = Counter()
@@ -67,6 +67,9 @@ def score(events, receipt_events, game):
             classifications["position_mismatch"] += 1
             continue
         commit = timestamp(row["utc"])
+        if any(moment <= commit and position > ply for moment, position, _ in known_receipts):
+            classifications["previously_received"] += 1
+            continue
         status = timing_status(commit, ply, fen_digest, seen)
         if status != "eligible":
             classifications[status] += 1

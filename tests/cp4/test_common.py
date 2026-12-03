@@ -84,6 +84,7 @@ def schedule(tmp_path, monkeypatch):
     monkeypatch.setattr(guard, 'MATCH_STATE', state)
     monkeypatch.setattr(guard, 'LIVE_RUNS', live_runs)
     monkeypatch.setattr(guard, 'OVERRIDE_LOG', overrides)
+    monkeypatch.setattr(guard, 'CHAMPIONSHIP', tmp_path / 'championship')
     return state, live_runs, overrides
 
 

@@ -6,16 +6,16 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (WP-15, 2026-12-03)
+Current state (championship handoff and WP-15, 2026-12-03)
 
 - v3: Game 8 preflight passed. The committed `v3-live-0A` freeze, release
   code, model and engine assets, runtime versions, score and freeze ledger
   verified. Windows reports a zero AC sleep timeout. The production watcher
   was idle at the review snapshot.
-- Match: Game 7 was drawn. Sindarov leads 4.5–2.5 before Game 8. The source PGN
-  and the standings are verified and recorded in `configs/v4/match_state.json`.
-- Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
-  against the FIDE schedule and Lichess Game 8 board.
+- Match: Game 8 was drawn. Sindarov leads 5–3. The verified source PGN and
+  standings are recorded in `configs/v4/match_state.json`.
+- Next game: G9, Fri Dec 4, 08:00 CST (14:00 UTC), round ID gBI5kKDi. The
+  public Lichess schedule agrees with the FIDE date and start time.
 - v4: The overnight campaign completed at 05:43 CST and G1 passed. S1 used
   20,000 unique training positions and 60,240 extracted positions across all
   splits. The full MLP led the S1 family comparison. Its three-seed mean was
@@ -821,6 +821,26 @@ Incidents
 - 2026-12-02: the Game 7 live run lost plies 1–22, because the laptop slept and
 caused an unjournaled 8 h 38 min polling gap. To be fixed by WP-03 (keep-awake + gap
 journaling).
+- 2026-12-03 Game 8 [16:13 UTC, 10:13 CST]. The frozen V3 release and
+  schedule were verified before the 08:00 CST start, but no predictor
+  process was launched. The owner started the session at 10:13 CST.
+  Plies 1–50 had already been revealed. Keep them as historical coverage
+  only and score subsequent forecasts by the strict public-receipt rule.
+  The championship supervisor now owns the actual pre-game launch,
+  process and forecast checks, safe restarts, postgame archive and
+  scoring, and the V4 release after report publication.
+- 2026-12-03. Added local championship supervision without changing the
+  frozen V3 entry point or model. The 07:15 CST V4 cutoff preserves epoch
+  and feature checkpoints. The turnaround receipt binds the official PGN
+  and strict accuracy report before V4 resumes. The end-to-end local
+  fixture exercises preflight, worker exit, launch before the start,
+  dashboard routing, a crash and restart, cross-session reveal exclusion,
+  final archiving and resumed compute admission.
+  The existing WP-15 coordinator archived the Game 8 draw and then rejected
+  its old source pin before the CUDA or extraction phase. The supervisor
+  can replace that coordinator under the verified code without re-running
+  or discarding prior work. A limited-user Windows logon task owns service
+  startup and failure retries.
 
 Verification debts (must be cleared or explicitly accepted)
 
@@ -865,3 +885,7 @@ WP-15 scaling log
   target development packs and the repeated determinism fixture. It excludes
   extra format experiments and training. Use the measured progress across
   verified off-hours windows for scheduling.
+
+- 2026-12-03 10:34 CST WP-15. The worker stopped on ValueError. See `data/v4/runs/v4_scale_population/20261203T163456_888597Z` for the error and retained resume state. <!-- wp15-7fbfa45141d3a7ac -->
+
+- 2026-12-03 10:34 CST WP-15. The queue stopped on RuntimeError. See `data/v4/runs/v4_scale_population/20261203T140454_482955Z` for the error and retained resume state. <!-- wp15-78a907a1b22857e4 -->

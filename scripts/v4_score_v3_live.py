@@ -4,11 +4,17 @@ import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
+import sys
 
-from v4_run_record import RunRecord
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.v4_run_record import RunRecord
+
+from cp4.common import guard
 from cp4.common.hashing import sha256_file, sha256_obj
 from cp4.common.io import atomic_write_json, read_jsonl
+from cp4.common.journal import HashChainedJournal
 from cp4.common.paths import CONFIGS, DATA, LEGACY_MODELS, ROOT
 from cp4.eval import v3_live
 from cp4.legacy.v3_freeze import VERSION, freeze_path, immutable_record
@@ -80,14 +86,24 @@ def eligible_freeze(number, run):
 def strict_scores(round_number, game, run):
     freeze, commit = eligible_freeze(round_number, run)
     pipeline = freeze["pipeline"]
-    counts, selected, details = Counter(), {}, []
+    counts, selected, details, candidates = Counter(), {}, [], []
+    known_receipts = []
+    supervision = guard.CHAMPIONSHIP / f"round{round_number:02}_receipts.jsonl"
+    if supervision.is_file():
+        if not HashChainedJournal.verify(supervision)[0]:
+            raise ValueError("The supervisor's public receipt history failed its hash-chain verification")
+        run.artifact(supervision, input=True)
+        for row in read_jsonl(supervision):
+            if row["round_id"] != freeze["round_id"]:
+                raise ValueError("The supervisor's receipt is for a different game")
+            known_receipts.append((v3_live.timestamp(row["ts_utc"]), len(row["moves"]), row["fen_sha1"]))
     for path, config, rows, partial in sessions(round_number, run):
         context = next((row for row in rows if row.get("type") == "context_config"), {})
         scores = freeze["score_before"]
         if (config["round_id"] != freeze["round_id"] or config["weights_sha256"] != pipeline["weights_sha256"]
                 or context.get("script_sha256") != pipeline["code"]["live_spectator_unified.py"]
                 or context.get("score_before") != [scores["gukesh"], scores["sindarov"]]
-                or not context.get("feed_journal") or partial):
+                or not context.get("feed_journal")):
             details.append({"session": path.parent.name, "status": "unverified_session"})
             continue
         feed = (ROOT / context["feed_journal"]).resolve()
@@ -96,9 +112,21 @@ def strict_scores(round_number, game, run):
             continue
         run.artifact(feed, input=True)
         try:
-            scored, status = v3_live.score(rows, list(read_jsonl(feed)), game)
+            raw = feed.read_bytes()
+            lines = raw.splitlines(keepends=True)
+            if lines and not lines[-1].endswith(b"\n"):
+                lines.pop()
+            receipts = [json.loads(line) for line in lines]
+            known_receipts.extend(v3_live.observations(receipts))
         except (KeyError, ValueError) as error:
             details.append({"session": path.parent.name, "status": "invalid_feed_journal", "error": str(error)})
+            continue
+        candidates.append((path, rows, receipts, partial))
+    for path, rows, receipts, partial in candidates:
+        try:
+            scored, status = v3_live.score(rows, receipts, game, known_receipts=known_receipts)
+        except (KeyError, ValueError) as error:
+            details.append({"session": path.parent.name, "status": "invalid_session", "error": str(error)})
             continue
         counts.update(status)
         for row in scored:
@@ -107,7 +135,8 @@ def strict_scores(round_number, game, run):
                 counts["duplicate_across_runs"] += 1
             if prior is None or row["committed_at"] < prior["committed_at"]:
                 selected[row["ply"]] = {**row, "session": path.parent.name}
-        details.append({"session": path.parent.name, "status": "verified", "prediction_counts": dict(status)})
+        details.append({"session": path.parent.name, "status": "verified", "prediction_counts": dict(status),
+                        "incomplete_tail_bytes": partial})
     rows = [selected[ply] for ply in sorted(selected)]
     return {"classification": "strict-public-receipt", "round": round_number, "version": VERSION,
             "pipeline_sha256": freeze["pipeline_sha256"], "freeze_commit": commit,
@@ -161,9 +190,16 @@ def main():
     if not 1 <= args.round <= 14:
         parser.error("a classical round between 1 and 14 is required")
     with RunRecord(Path(__file__), vars(args)) as run:
+        target = DATA / "reports" / f"v3_live_round{args.round:02}.json"
+        published = guard.CHAMPIONSHIP / f"round{args.round:02}_complete.json"
+        if published.is_file():
+            if sha256_file(target) != guard._read(published)["report_sha256"]:
+                raise ValueError("The published championship accuracy report has changed")
+            run.artifact(target, input=True)
+            run.log(f"Game {args.round} already has a verified postgame report at {target}")
+            return
         game = final_game(args.round, run)
         report = strict_scores(args.round, game, run) if args.round >= 8 else archived_scores(args.round, game, run)
-        target = DATA / "reports" / f"v3_live_round{args.round:02}.json"
         atomic_write_json(target, report)
         run.artifact(target)
         if args.round >= 8:
