@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101416">
+  <title>Training Control · ChessPredictor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">♞</span><span>ChessPredictor<span class="version">V4</span></span></a>
+      <nav aria-label="Dashboard"><a href="#overview" class="active">Overview</a><a href="#metrics">Model metrics</a><a href="#activity">Activity</a></nav>
+      <div class="connection"><i id="connection-dot"></i><span id="connection">Connecting</span></div>
+    </div>
+  </header>
+
+  <main class="shell" id="overview">
+    <div class="heading">
+      <div><h1>Training Control</h1><p id="window">Checking the compute window…</p></div>
+      <div class="actions">
+        <button id="start" data-action="start" class="button primary" disabled>Start training</button>
+        <button id="pause" data-action="pause" class="button" disabled>Ⅱ <span>Pause</span></button>
+        <button id="resume" data-action="resume" class="button primary" disabled>Resume</button>
+        <button id="stop" data-action="stop" class="button stop" disabled>■ <span>Safe stop</span></button>
+      </div>
+    </div>
+    <p class="notice" id="notice" role="status" hidden></p>
+
+    <div class="work-grid">
+      <section class="panel campaign" aria-labelledby="campaign-title">
+        <header class="panel-title"><div><h2 id="campaign-title">Population scaling</h2><p id="stage">Waiting for pipeline telemetry</p></div><span class="chip" id="run-state">Connecting</span></header>
+        <div class="progress-head"><div><strong id="processed">—</strong><span id="goal-of"></span></div><span id="pct" class="percent">—</span></div>
+        <progress id="progress" max="1" value="0" aria-label="Current cohort progress"></progress>
+        <div class="progress-caption"><span id="progress-label">Current task</span><span id="checkpoint">Awaiting checkpoint</span></div>
+        <div class="stat-row">
+          <div><span>Speed</span><strong id="speed">—</strong></div>
+          <div><span>Remaining</span><strong id="remaining">—</strong></div>
+          <div><span id="eta-label">Task ETA</span><strong id="eta">—</strong></div>
+        </div>
+        <div class="scaling"><span>Scaling stages</span><div class="milestones" id="milestones"></div></div>
+      </section>
+
+      <section class="panel controls" aria-labelledby="controls-title">
+        <header class="panel-title"><div><h2 id="controls-title">Performance controls</h2><p id="applied">Loading the active settings</p></div><span class="chip subtle" id="applied-mode">—</span></header>
+        <div class="mode-select" role="group" aria-label="Performance mode">
+          <button type="button" data-mode="eco" aria-pressed="false">Eco</button>
+          <button type="button" data-mode="balanced" aria-pressed="false">Balanced</button>
+          <button type="button" data-mode="maximum" aria-pressed="false">Maximum</button>
+          <button type="button" data-mode="custom" aria-pressed="false">Custom</button>
+        </div>
+        <form id="settings">
+          <div class="slider-item"><label for="cpu-workers">CPU workers</label><output id="cpu-value" for="cpu-workers">14</output><input id="cpu-workers" type="range" min="1" max="14" value="14" disabled></div>
+          <div class="slider-item"><label for="gpu-duty">GPU duty cycle</label><output id="gpu-value" for="gpu-duty">100%</output><input id="gpu-duty" type="range" min="5" max="100" value="100" disabled></div>
+          <div class="limit-item"><label for="rate-limit">Position speed cap</label><div><input id="rate-limit" type="number" min="0.001" max="10000" step="any" placeholder="Unlimited" aria-describedby="speed-hint" disabled><span>pos/s</span></div></div>
+          <p class="hint" id="speed-hint">Applies to extraction and training. Training averages the cap over each batch.</p>
+          <button id="apply" class="button primary apply" disabled>Apply settings</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="hardware" aria-labelledby="hardware-title">
+      <div class="section-title"><h2 id="hardware-title">System resources</h2><span id="gpu-name"></span></div>
+      <div class="hardware-grid">
+        <div class="panel meter"><h3>CPU</h3><strong id="cpu">—</strong><progress id="cpu-bar" max="100" value="0" aria-label="CPU utilization"></progress><p>System utilization</p></div>
+        <div class="panel meter"><h3>GPU</h3><strong id="gpu">—</strong><progress id="gpu-bar" max="100" value="0" aria-label="GPU utilization"></progress><p>GPU utilization</p></div>
+        <div class="panel meter"><h3>RAM</h3><strong id="ram">—</strong><progress id="ram-bar" max="100" value="0" aria-label="RAM utilization"></progress><p id="ram-detail">System memory</p></div>
+        <div class="panel meter"><h3>VRAM</h3><strong id="vram">—</strong><progress id="vram-bar" max="100" value="0" aria-label="VRAM utilization"></progress><p id="vram-detail">GPU memory</p></div>
+        <div class="panel meter temperature"><h3>Temperature</h3><strong id="gpu-temp">—</strong><p id="cpu-temp">CPU sensor unavailable</p></div>
+      </div>
+    </section>
+
+    <section id="metrics" aria-labelledby="metrics-title">
+      <div class="section-title"><h2 id="metrics-title">Model metrics</h2><span id="model-source">Epoch validation</span></div>
+      <div class="metrics-grid">
+        <article class="panel chart-panel"><div class="chart-title"><div><h3>Validation Top-1</h3><p id="accuracy-detail"></p></div><strong id="accuracy-value">—</strong></div><canvas id="accuracy" aria-label="Validation accuracy by epoch" role="img"></canvas><p class="empty-chart" id="accuracy-empty" hidden>Waiting for a validation epoch</p></article>
+        <article class="panel chart-panel"><div class="chart-title"><div><h3>Loss per epoch</h3><div class="legend"><span><i></i> Training</span><span><i></i> Calibrated validation</span></div></div><strong id="loss-value">—</strong></div><canvas id="loss" aria-label="Training and calibrated validation loss by epoch" role="img"></canvas><p class="empty-chart" id="loss-empty" hidden>Waiting for a validation epoch</p></article>
+      </div>
+    </section>
+
+    <section id="activity" aria-labelledby="activity-title">
+      <div class="section-title"><h2 id="activity-title">Activity</h2><span id="last-updated">Waiting for telemetry</span></div>
+      <div class="panel activity-panel">
+        <div class="activity-top"><div class="mode-select log-select" role="group" aria-label="Log filter"><button id="all-logs" aria-pressed="true">Live logs</button><button id="errors" aria-pressed="false">Errors</button></div><label class="follow"><input type="checkbox" id="follow" checked> Follow latest</label></div>
+        <pre id="log" tabindex="0" aria-label="Pipeline log">Waiting for logs…</pre>
+      </div>
+    </section>
+  </main>
+  <footer class="shell"><span>ChessPredictor</span><span>Local training workspace</span><a href="http://127.0.0.1:8767/">Championship dashboard</a></footer>
+</body>
+</html>

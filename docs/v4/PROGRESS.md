@@ -886,6 +886,31 @@ WP-15 scaling log
   extra format experiments and training. Use the measured progress across
   verified off-hours windows for scheduling.
 
+Training console
+
+- 2026-12-03. Added the localhost Training Control console at
+  `http://127.0.0.1:8768/`. The existing extraction worker retains the
+  approved source pin and runs to its normal checkpoint boundary. The
+  next dispatched worker checks the same scientific input hashes and
+  separately verifies the managed runtime's interrupted CUDA resume
+  before applying saved settings. The console stores operator intent
+  and profiles under `data/v4/training_control/`.
+- CPU worker limits control Stockfish concurrency. GPU duty cycle paces
+  CUDA batches. A custom position cap meters starts during feature
+  extraction and training, with training averaged over each unchanged
+  optimizer batch. Safe pause and stop keep completed feature rows and
+  save optimizer state, shuffle position and RNG state within the epoch.
+  The training cohort, batch size, weights, engine nodes, acceptance
+  gates and game-day deadlines retain their existing recipes.
+- The Training Control task starts the local console at Windows logon.
+  The existing championship task owns automatic WP-15 dispatch and resume.
+  Desktop and phone-width browser checks displayed real progress from the
+  same running extraction worker. The GPU temperature sensor reported
+  data. The CPU package sensor was unavailable in Windows. The CPU test
+  suite passed 74 tests and left the two CUDA checks for off-hours workers.
+
 - 2026-12-03 10:34 CST WP-15. The worker stopped on ValueError. See `data/v4/runs/v4_scale_population/20261203T163456_888597Z` for the error and retained resume state. <!-- wp15-7fbfa45141d3a7ac -->
 
 - 2026-12-03 10:34 CST WP-15. The queue stopped on RuntimeError. See `data/v4/runs/v4_scale_population/20261203T140454_482955Z` for the error and retained resume state. <!-- wp15-78a907a1b22857e4 -->
+
+- 2026-12-03 10:38 CST. Game 8 completed 1/2-1/2. 6/21 strict Top-1. See `data/v4/reports/v3_live_round08.json`. V4 admission released.

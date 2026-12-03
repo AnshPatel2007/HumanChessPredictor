@@ -20,6 +20,8 @@ from cp4.common.io import append_jsonl_fsync, atomic_write_json, exclusive_file_
 from cp4.common.paths import CONFIGS, DATA, ROOT
 from cp4.common.runrec import RunRecord, utc_now
 from cp4.features.runtime import ComputeWindow, Progress
+from scripts.v4_training_runtime import WorkControl, controlled_runtime
+from scripts.v4_training_settings import OperatorHold, Settings
 
 
 PLAN = CONFIGS / "wp15_scale.json"
@@ -28,6 +30,7 @@ BASE = DATA / "wp15"
 ADMISSION_INTERVAL = 120
 RUN_AGAIN = 75
 GATE_HALT = 3
+PRE_CONTROL_LAUNCHER = "d73fb30c47957f2469d70245e469c38b2f8fb8d63fa53763ff6765c3742b3689"
 CST = ZoneInfo("America/Chicago")
 
 
@@ -47,13 +50,25 @@ def committed(path):
     return json.loads(saved)
 
 
-def pin():
+def pin(*, previous=False):
     paths = sorted((ROOT / "cp4").rglob("*.py"))
     paths += [Path(__file__).resolve(), ROOT / "scripts/v4_fetch_round.py", ROOT / "tests/cp4/test_wp15.py",
               ROOT / "tests/cp4/test_population.py",
               CONFIGS / "dsc.json", CONFIGS / "samples_v1.sha256", CONFIGS / "splits_v1.sha256",
               CONFIGS / "pilot_engine_budget_v1.json", CONFIGS / "engine_budget.json", PLAN, BUDGET]
-    return sha256_obj({path.relative_to(ROOT).as_posix(): sha256_file(path) for path in paths})
+    launcher = Path(__file__).resolve()
+    return sha256_obj({path.relative_to(ROOT).as_posix():
+                       PRE_CONTROL_LAUNCHER if previous and path == launcher else sha256_file(path) for path in paths})
+
+
+def pinned_campaign(campaign_id):
+    receipt = BASE / campaign_id[:16] / "cuda_reproducibility.json"
+    if not receipt.exists():
+        return pin()
+    snapshot = read(receipt)["pin"]
+    if snapshot not in {pin(), pin(previous=True)}:
+        raise ValueError("This campaign's verified training inputs have changed")
+    return snapshot
 
 
 def preflight():
@@ -105,8 +120,9 @@ def unfinished_game(now=None):
 
 
 class ScaleWindow(ComputeWindow):
-    def __init__(self, config):
+    def __init__(self, config, control=None):
         self.config = config
+        self.control = control
         self.last_disk = -10.0
         day = unfinished_game()
         if day is not None:
@@ -115,6 +131,8 @@ class ScaleWindow(ComputeWindow):
 
     def check(self, reserve_s=0):
         super().check(reserve_s)
+        if self.control is not None:
+            self.control.check()
         now = monotonic()
         if now - self.last_disk >= 1 or reserve_s >= 100:
             disk_floor(self.config, extra=512 * 2**20)
@@ -202,9 +220,11 @@ def estimate_features(config, positions, previous):
 
 
 def worker(config, budget, campaign_id, snapshot, gain, run, progress):
-    if pin() != snapshot:
+    if snapshot not in {pin(), pin(previous=True)}:
         raise ValueError("Queued feature, training or manifest inputs changed. The saved checkpoints were retained.")
-    window = ScaleWindow(config)
+    control = WorkControl(Settings(), progress)
+    control.read()
+    window = ScaleWindow(config, control)
     window.check(150)
     # Set CUBLAS before the worker imports Torch or initializes CUDA.
     os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
@@ -219,7 +239,12 @@ def worker(config, budget, campaign_id, snapshot, gain, run, progress):
     root = BASE / campaign_id[:16]
     check = root / "cuda_reproducibility.json"
     previous = None
-    with keep_awake():
+    controls = [Path(__file__).with_name(name) for name in
+                ("v4_scale_population.py", "v4_training_settings.py", "v4_training_runtime.py", "v4_training_fit.py")]
+    fixture = ROOT / "tests/cp4/test_training_control.py"
+    runtime_sha = sha256_obj({path.name: sha256_file(path) for path in [*controls, fixture]})
+    managed = root / f"managed_cuda_{runtime_sha[:16]}.json"
+    with keep_awake(), controlled_runtime(control, window):
         if not check.exists():
             window.check(180)
             progress.write(force=True, stage="WP-15 CUDA resume verification")
@@ -231,6 +256,16 @@ def worker(config, budget, campaign_id, snapshot, gain, run, progress):
         elif read(check) != {"status": "passed", "pin": snapshot, "torch": str(torch.__version__),
                             "fixture": "strict SET CUDA train and interrupted resume"}:
             raise ValueError("CUDA reproducibility receipt differs from the campaign")
+        if not managed.exists():
+            window.check(180)
+            progress.write(force=True, stage="WP-15 managed CUDA resume verification")
+            subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "tests/cp4/test_training_control.py", "-k", "cuda"],
+                           cwd=ROOT, check=True, timeout=90, env={**os.environ, "CP4_WP15_VERIFY_CUDA": "1"})
+            atomic_write_json(managed, {"status": "passed", "pin": snapshot, "runtime_sha256": runtime_sha,
+                                        "torch": str(torch.__version__)})
+        if read(managed) != {"status": "passed", "pin": snapshot, "runtime_sha256": runtime_sha, "torch": str(torch.__version__)}:
+            raise ValueError("Managed CUDA reproducibility receipt differs from the campaign")
+        run.artifact(managed)
         for i, n in enumerate(config["stages"]):
             window.check(150)
             following = config["stages"][i + 1] if i + 1 < len(config["stages"]) else None
@@ -282,6 +317,12 @@ def queue(config, campaign_id, snapshot, run, progress):
     atomic_write_json(run.path / "launch.json", registration)
     run.log(f"WP-15 independent queue registered for {registration['goal']:,} positions")
     while True:
+        settings = Settings().read()
+        if settings["intent"] != "run":
+            progress.write(force=True, state=settings["intent"], dataset="Checkpoint retained",
+                           control_supported=True, control_revision=settings["revision"], error=None)
+            sleep(3)
+            continue
         day = unfinished_game()
         if day is not None:
             if not guard.championship_managed() and monotonic() - recent_archives.get(day["round"], -900) >= 600:
@@ -301,8 +342,8 @@ def queue(config, campaign_id, snapshot, run, progress):
         progress.write(force=True, state="dispatched", dataset="Independent extraction and training worker", error=None)
         code = subprocess.run([sys.executable, "-B", __file__, "--worker-pin", snapshot], cwd=ROOT).returncode
         if code == RUN_AGAIN:
-            run.log("The worker checkpointed and exited for the game-day stop")
-            sleep(ADMISSION_INTERVAL)
+            run.log("The worker exited at a checkpoint")
+            sleep(3 if Settings().read()["intent"] != "run" else ADMISSION_INTERVAL)
             continue
         if code not in (0, GATE_HALT):
             raise RuntimeError(f"WP-15 worker exited with code {code}; inspect its saved run record")
@@ -328,12 +369,16 @@ def main():
                 exit_code = worker(config, budget, campaign_id, args.worker_pin, gain, run, progress)
             else:
                 with exclusive_file_lock(BASE / "queue.lock"):
-                    exit_code = queue(config, campaign_id, pin(), run, progress)
+                    exit_code = queue(config, campaign_id, pinned_campaign(campaign_id), run, progress)
             state = "complete" if exit_code == 0 else "gate review"
             progress.write(force=True, state=state, eta_s=0, positions_per_s=None)
             append_jsonl_fsync(BASE / "history.jsonl", {"utc": utc_now().isoformat(), "campaign": campaign_id,
                                                          "run": str(run.path.relative_to(ROOT)), "state": state})
             return exit_code
+        except OperatorHold as error:
+            progress.write(force=True, state=error.intent, error=str(error), positions_per_s=None, eta_s=None, pacing_wait=False)
+            run.log(str(error))
+            return RUN_AGAIN
         except HeavyWindowClosed as error:
             progress.write(force=True, state="paused", error=str(error), positions_per_s=None, eta_s=None)
             run.log(str(error))
