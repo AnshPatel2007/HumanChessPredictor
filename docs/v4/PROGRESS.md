@@ -964,6 +964,13 @@ Analysis Studio
   after 4.53 seconds. Verified the transition, provenance, out-of-date
   value removal, and reduced-motion behavior.
 
+- Removed the full-bar pending overlay so both colored fills remain
+  visible through move changes. The bars hold their on-screen levels
+  when a move arrives mid-transition and ease to the next verified
+  values. Pending labels distinguish held fills from current numbers.
+  A browser test held back real analysis across two legal moves and
+  checked continuity of both bars and reduced-motion behavior.
+
 - 2026-12-03 14:01 CST. The active WP-15 worker had started before the
   controls shipped. It continued extraction after the operator's saved
   Safe Stop request at 13:42 CST. Verified the active deep-engine

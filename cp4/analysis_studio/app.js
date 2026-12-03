@@ -198,54 +198,66 @@ function evaluations(node, analysis) {
 
   const bar = el("wdl-bar");
   const evalBar = el("eval-bar");
-  const continuous = displayedBars?.flip === prefs.flip && (displayedBars.scope === scope || displayedBars.position === position);
+  const segments = ["wdl-white", "wdl-draw", "wdl-black"].map(el);
+  const white = el("eval-white"), score = el("eval-value");
+  const continuous = displayedBars && (displayedBars.scope === scope || displayedBars.position === position);
   const previousWdl = continuous && displayedBars.wdl;
   const previousEval = continuous && displayedBars.eval;
   const waitingWdl = waiting && !outcome, waitingEval = waiting && !available;
-  const keepWdl = waitingWdl && previousWdl, keepEval = waitingEval && previousEval;
+  const keepWdl = !outcome && previousWdl, keepEval = !available && previousEval;
+
+  // Freeze the visible level if another move arrives mid-transition.
+  const heldSegments = keepWdl && segments.some((segment) => segment.getAnimations().length) ?
+    segments.map((segment) => segment.getBoundingClientRect().height) : [];
+  const heldTotal = heldSegments.reduce((sum, height) => sum + height, 0);
+  const heldHeight = keepEval && white.getAnimations().length && evalBar.clientHeight ?
+    (100 * white.getBoundingClientRect().height / evalBar.clientHeight) + "%" : null;
+
   for (const [track, ready, pending, retained, drawn] of [
     [bar, !!outcome, waitingWdl, keepWdl, previousWdl], [evalBar, available, waitingEval, keepEval, previousEval],
   ]) {
     track.classList.toggle("is-empty", !ready && !retained);
-    track.classList.toggle("is-pending", pending);
     track.classList.toggle("animated", ready && drawn);
     track.setAttribute("aria-busy", pending);
   }
   bar.classList.toggle("flipped", prefs.flip);
-  displayedBars = {scope, position, flip: prefs.flip, wdl: !!outcome || keepWdl, eval: available || keepEval};
+  displayedBars = {scope, position, wdl: !!outcome || keepWdl, eval: available || keepEval};
 
   const labels = ["White win", "Draw", "Black win"];
-  for (const [index, id] of ["wdl-white", "wdl-draw", "wdl-black"].entries()) {
-    const segment = el(id);
+  for (const [index, segment] of segments.entries()) {
     const value = outcome?.[index] ?? 0;
     if (!keepWdl) segment.style.setProperty("--fraction", value * 100 + "%");
+    else if (heldTotal) segment.style.setProperty("--fraction", (100 * heldSegments[index] / heldTotal) + "%");
     segment.firstElementChild.textContent = value >= .045 ? percent(value, 0) : "";
     segment.title = outcome ? labels[index] + " " + percent(value) : "";
   }
   const summary = outcome ? labels.map((label, index) => label + " " + percent(outcome[index])).join(" · ") :
     waitingWdl ? "Calculating outcome probabilities…" : "Outcome probabilities unavailable";
   text("outcome-summary", summary);
-  bar.title = summary;
-  bar.setAttribute("aria-label", summary);
-  text("wdl-name", outcome ? outcomeSource === "Human outcome model" ? "Human" : "Engine" : "—");
-  el("wdl-name").title = outcome ? outcomeSource || "Outcome probabilities" : "";
-  text("eval-name", quickScore ? "Quick" : "Stockfish");
-  const white = el("eval-white"), score = el("eval-value");
+  bar.title = keepWdl ? summary + " · Previous fill held" : summary;
+  bar.setAttribute("aria-label", bar.title);
+  bar.querySelector(".bar-empty").textContent = waitingWdl ? "…" : "—";
+  text("wdl-name", outcome ? outcomeSource === "Human outcome model" ? "Human" : "Engine" :
+    waitingWdl ? "Updating" : keepWdl ? "Previous" : "—");
+  el("wdl-name").title = outcome ? outcomeSource || "Outcome probabilities" : bar.title;
+  text("eval-name", waitingEval ? "Updating" : keepEval ? "Previous" : quickScore ? "Quick" : "Stockfish");
   const value = best?.mate ?? best?.centipawns;
   if (!keepEval) {
     white.style.height = !available ? "0" : (best.mate != null ? value > 0 ? 100 : 0 : 50 + 49 * Math.tanh(value / 450)) + "%";
+  } else if (heldHeight) {
+    white.style.height = heldHeight;
   }
   white.style.top = prefs.flip ? "0" : "auto";
   white.style.bottom = prefs.flip ? "auto" : "0";
   const favorsWhite = value >= 0;
   const placeTop = favorsWhite === prefs.flip;
-  score.style.top = available && placeTop ? "3px" : "auto";
-  score.style.bottom = available && !placeTop ? "3px" : "auto";
+  score.style.top = available ? placeTop ? "3px" : "auto" : "";
+  score.style.bottom = available ? placeTop ? "auto" : "3px" : "";
   score.className = available ? favorsWhite ? "" : "black" : "na";
-  text("eval-value", evalText(best));
+  text("eval-value", waitingEval ? "…" : evalText(best));
   const description = !available ? waitingEval ? "Stockfish is evaluating this position" : "Stockfish evaluation unavailable" : best.mate != null ?
     `${favorsWhite ? "White" : "Black"} can mate in ${Math.abs(value)}` : "Stockfish evaluation from White’s perspective " + evalText(best);
-  const label = quickScore ? "Preliminary search · " + description : description;
+  const label = quickScore ? "Preliminary search · " + description : keepEval ? description + " · Previous fill held" : description;
   evalBar.setAttribute("aria-label", label);
   evalBar.title = label;
 }
