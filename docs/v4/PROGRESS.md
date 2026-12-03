@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 23:32 CST)
+Current state (updated 2026-12-02 23:53 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -21,8 +21,8 @@ Current state (updated 2026-12-02 23:32 CST)
   all three reference-fidelity thresholds. WP-10 starts with a paired pilot
   to measure human prediction across four engine budgets. The open sampling
   manifest is frozen. WP-11 selected FP32 and retained the post-window seal.
-  Pilot extraction is running. The engine-free tensors and three trained pilot
-  seeds are verified. The Game 8 runbook and v3
+  Deep pilot extraction is running. The engine-free, cheap and medium arms
+  have verified tensors and three trained seeds each. The Game 8 runbook and v3
   pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -578,6 +578,24 @@ Results log (append-only)
   42.36 MB. That is about 5.2 kB per position before tensor metadata and
   shared DSC policies. The cheap-arm pilot measurements project about
   0.31 GB across the 60,240 S1 positions for those three components.
+
+- 2026-12-02 23:53 CST [2026-12-03 05:53 UTC], medium extraction,
+  assembly and all three training seeds finished. There were zero
+  extraction failures on 11,291 positions. CPU feature extraction took
+  36.54 minutes for medium, versus 24.48 minutes for cheap, over the
+  same workload in the same invocation. At these observed pilot rates,
+  S1's 60,240 positions would take about 3.25 hours of engine extraction
+  at medium and 2.18 hours at cheap. The DSC work is already cached.
+
+  Medium averaged 67.72% on the 3,000-position population development
+  comparison and 68.57% on the 2,791-position target transfer split.
+  The paired medium-minus-cheap differences were +0.20 pp (95% event
+  CI −0.52 to +0.88) and +0.19 pp (95% game CI −0.60 to +0.98).
+  Medium reduced calibrated log loss by 0.00487 and 0.00501, respectively.
+  Its ECE was 2.26% and 2.47%. The Top-1 gains are within sampling
+  uncertainty. The deep arm began at 23:48 CST and is running at about
+  two positions per second on the initial training shard. The S1 budget
+  decision remains pending until the planned deep comparison.
 
 ### WP-00 code map
 
