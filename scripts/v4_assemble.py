@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--arm", choices=("noeng", "cheap", "medium", "deep"))
     parser.add_argument("--cfg", help="Required source feature SHA-256, when supplied")
     parser.add_argument("--variant", choices=schema.VARIANTS, default="full")
-    parser.add_argument("--split")
+    parser.add_argument("--split", action="append", help="Select a group. Repeat to assemble several groups together.")
     parser.add_argument("--extended", action="store_true")
     parser.add_argument("--index-only", action="store_true")
     args = parser.parse_args()
@@ -37,7 +37,9 @@ def main():
                 selected = (sampling.pilot_indices(samples, extended=args.extended) if args.arm else
                             {split: sampling.s1_indices(samples, split) for split in sampling.S1})
                 if args.split:
-                    selected = {args.split: selected[args.split]}
+                    if set(args.split) - selected.keys():
+                        parser.error("A requested group is outside the selected pilot or S1 plan")
+                    selected = {name: selected[name] for name in args.split}
                 assemble.assemble_groups(selected, args.arm, args.variant, "_extended" if args.extended else "",
                                          window, progress, run)
             progress.write(force=True, state="complete", eta_s=0, positions_per_s=None)

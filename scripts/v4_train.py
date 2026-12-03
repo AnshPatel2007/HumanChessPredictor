@@ -30,8 +30,8 @@ def train_pilot(args, window, progress, run):
     spec = assemble.settings_for(args.arm)
     train_dir = assemble.locate_tensors(spec, "full", train_group)
     norm = train_dir.parent / ("norm_stats_extended.json" if args.extended else "norm_stats_pilot.json")
-    groups = {group: TensorDataset(train_dir.parent / (group + suffix), norm, args.device)
-              for group in ("pilot_train", "pilot_tune", "pilot_compare", "pilot_transfer")}
+    train = TensorDataset(train_dir, norm, args.device)
+    tune = TensorDataset(train_dir.parent / ("pilot_tune" + suffix), norm, args.device)
     settings = {key: value for key, value in prereg["training"].items() if key != "seeds"}
     seeds = prereg["training"]["seeds"]
     if args.seed is not None:
@@ -39,17 +39,23 @@ def train_pilot(args, window, progress, run):
             raise ValueError("Pilot seed must be in the committed protocol")
         seeds = [args.seed]
     base = PILOT_MODELS / ("extended" if args.extended else "primary") / args.arm
+    trained = []
     for seed in seeds:
         window.check(60)
         config = loop.Settings(seed=seed, **settings)
-        directory, report = loop.fit(groups["pilot_train"], groups["pilot_tune"], norm, config,
-                                     args.device, window, progress, run)
+        directory, report = loop.fit(train, tune, norm, config, args.device, window, progress, run)
+        trained.append((seed, directory, report))
+    if args.fit_only:
+        return
+    groups = {group: TensorDataset(train_dir.parent / (group + suffix), norm, args.device)
+              for group in ("pilot_compare", "pilot_transfer")}
+    for seed, directory, report in trained:
         model, temperature = loop.load_model(directory, args.device)
         output = base / f"seed_{seed}"
         tally, hashes = {}, {}
         for name in ("pilot_compare", "pilot_transfer"):
             dataset = groups[name]
-            metrics, details, _, _ = loop.assess(model, dataset, config.batch_size, window, temperature)
+            metrics, details, _, _ = loop.assess(model, dataset, settings["batch_size"], window, temperature)
             table = output / f"{name}.parquet"
             rows = write_predictions(table, dataset, details)
             hashes[name] = sha256_file(table)
@@ -82,6 +88,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arm", choices=("noeng", "cheap", "medium", "deep"))
     parser.add_argument("--extended", action="store_true")
+    parser.add_argument("--fit-only", action="store_true", help="Fit pilot seeds without opening comparison or transfer tensors")
     parser.add_argument("--family", choices=loop.BASE_LR)
     parser.add_argument("--variant", choices=schema.VARIANTS, default="full")
     parser.add_argument("--train", choices=("POP-TRAIN", "POP-TRAIN:1"), default="POP-TRAIN")
@@ -94,6 +101,8 @@ def main():
         parser.error("Population training requires --family and --seed")
     if args.arm and (args.family or args.count):
         parser.error("Pilot settings are fixed by the committed protocol")
+    if args.fit_only and not args.arm:
+        parser.error("--fit-only is for the controlled engine pilot")
     with RunRecord(Path(__file__), vars(args)) as run, keep_awake():
         progress = Progress(run, "Population model training")
         try:
