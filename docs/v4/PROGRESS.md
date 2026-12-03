@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-03 00:22 CST)
+Current state (updated 2026-12-03 00:38 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -21,8 +21,8 @@ Current state (updated 2026-12-03 00:22 CST)
   all three reference-fidelity thresholds. WP-10 starts with a paired pilot
   to measure human prediction across four engine budgets. The open sampling
   manifest is frozen. WP-11 selected FP32 and retained the post-window seal.
-  Deep pilot extraction is running. The engine-free, cheap and medium arms
-  have verified tensors and three trained seeds each. The Game 8 runbook and v3
+  Deep comparison and transfer extraction is running. All four pilot arms
+  have three fitted checkpoints. The Game 8 runbook and v3
   pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -613,6 +613,23 @@ Results log (append-only)
   1.1 CPU-seconds over a 71-second sample with the page open during deep
   extraction. The server reports held metrics from the completed training
   arms while the deep feature worker continues publishing checkpoints.
+
+- 2026-12-03 00:38 CST [06:38 UTC], deep finished the tuning group with
+  zero failures and 99.667% candidate coverage. The training and tuning
+  tensors were verified before fitting all three deep seeds. The fit-only
+  run completed successfully without opening the comparison or transfer
+  tensors. Selected model IDs are `mlp-full-s0-9ba6eb3ffd24fe`,
+  `mlp-full-s1-d6a4e7c1140954` and `mlp-full-s2-2f0f8c0284f603`.
+  The remaining deep policy comparisons will use these checkpoints.
+
+  The budget-independent S1 DSC baselines were scored from verified
+  FP32 policy shards. Top-1 was 6,211/10,000 on POP-VAL, 4,467/7,213
+  on POSTWIN-DEV, 3,170/5,176 on TGT-DEV-C and 315/540 on WCC-RETRO.
+  One temperature was fitted on POP-VAL. The raw probabilities and
+  the calibrated distribution have the same legal-move order. Report
+  `S1_dsc_baseline_20261203T063525_344441Z.json` has SHA-256
+  `f0e911931edc614f996b67a788d622a574efd958c986f718455737f0170009db`.
+  These measurements use open or inspected data.
 
 ### WP-00 code map
 
