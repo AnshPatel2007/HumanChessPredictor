@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 22:35 CST)
+Current state (updated 2026-12-02 23:02 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -19,7 +19,9 @@ Current state (updated 2026-12-02 22:35 CST)
   The split manifest has been committed, and no sealed outcomes were accessed.
   WP-09 is complete. G-B0 compute feasibility passed. No search recipe met
   all three reference-fidelity thresholds. WP-10 starts with a paired pilot
-  to measure human prediction across four engine budgets. The Game 8 runbook and v3
+  to measure human prediction across four engine budgets. The open sampling
+  manifest is frozen. E2 selected FP32. Pilot extraction is running and the
+  engine-free tensors are verified. The Game 8 runbook and v3
   pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -440,6 +442,55 @@ Results log (append-only)
   `configs/v4/engine_budget.json` records the B0 control. The DSC precision is
   provisional pending the 10,000-position E2 test. No independent split was
   scored. The next checkpoint deadline is Dec 3 at 07:15 Central.
+
+- 2026-12-02 23:02 CST [2026-12-03 05:02 UTC], WP-10 open sampling and E2
+  verified. The committed index hash in `configs/v4/samples_v1.sha256`
+  identifies 550,240 positions across the nested development blocks and
+  target splits. The full S1 block counts total 60,240. POSTWIN-DEV has 7,213
+  eligible positions because the ten-per-game cap must also honor the
+  non-forced filter. The E1 post-window comparison uses these 7,213.
+  The loader rejects sealed move access. The real access ledger still has
+  only the manifest registration.
+
+  The E2 report `E2_dsc_precision_20261203T044308_454217Z.json` compared
+  7,500 POP-VAL and 2,500 TGT-VAL positions with batch 512. BF16 agreed on
+  9,964 Top-1 moves and had 0.010818 mean top-12 absolute log-probability
+  drift, crossing the 0.01 limit. FP16 agreed on 9,996 and drifted by
+  0.001362. WP-11 specifies FP32 when BF16 fails, with FP16 retained as an
+  exploratory measurement. The report hash is recorded in `configs/v4/dsc.json`.
+
+  Pilot extraction completed the engine-free arm over 11,291 positions with
+  zero failures, 99.825% training coverage and 99.667% comparison coverage.
+  The cheap arm has begun. Parquet progress is committed every 100 engine
+  positions and every full 1,000-position shard. One isolated UCI subprocess
+  per worker owns its search state. Python coordinates the children using
+  threads to avoid duplicating Python state on this Windows host. An entire
+  position task has a time budget. Timeout closes the subprocess before one
+  retry. Each search keeps its board history and starts with `ucinewgame`.
+
+  WP-12 assembled the four engine-free pilot groups. The first attempt
+  rejected the Lichess broadcast license after incorrectly checking for the
+  CC0 license of Lichess standard games. The retry uses the existing approved
+  broadcast license, CC BY-SA 4.0, and stores it and the Lichess attribution
+  with the index. The index contains 2,726,241 dated opening positions from
+  the training games and completed WCC rounds. WCC entries only contribute
+  after their actual game date. Population and target development moves are
+  excluded from the index so that the pilot cannot borrow their outcomes.
+  Elite repertoire uses the 2650 rating threshold from sampling. Repertoire
+  fixtures verify strict pre-date counts and the 30-day uncertainty rule.
+
+  The raw UCI reports have a PV and a single expected-score estimate for
+  the full candidate search. An evaluation swing across PV plies cannot be
+  derived from this information. The tensors include the reply capture and
+  check features. A measured reply-swing feature would require a separate
+  search and is deferred for a later ablation. Clock features are computed
+  only from clocks received before the candidate move. The ten new feature
+  and population model fixtures passed, including full-legal calibration,
+  zero-init DSC equivalence and exact CPU loss-curve reproduction on resume.
+
+  The dashboard serves only on `127.0.0.1:8766`. It reads status files and
+  polls host counters at most once per 15 seconds, with no trainer dependency.
+  The local page and status route were exercised. A write request was rejected.
 
 ### WP-00 code map
 

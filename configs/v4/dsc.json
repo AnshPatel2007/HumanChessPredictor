@@ -2,6 +2,8 @@
   "model": "dsc-150m",
   "batch_size": 512,
   "precision": "fp32",
-  "status": "provisional_pending_E2",
-  "history": "auto"
+  "status": "E2_validated",
+  "history": "auto",
+  "e2_report": "E2_dsc_precision_20261203T044308_454217Z.json",
+  "e2_report_sha256": "373cfadd4018fe31bd532ca38578f54d2edc01c658dbec6fc9f8301d5aa59f3a"
 }

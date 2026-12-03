@@ -37,16 +37,26 @@ def load_split(name, purpose, *, confirmatory=False, prereg=None):
     if name in RESTRICTED and (purpose != "features" or confirmatory or prereg is not None):
         # The dedicated WP-18 runner will reserve an unused split before reading labels.
         raise SealedSplitAccess(f"{name} permits only feature metadata through this loader")
-    manifest = read_manifest()
-    spec = manifest["splits"][name]
-    path = ROOT / spec["path"]
-    if sha256_file(path) != spec["sha256"]:
-        raise ValueError(f"Dataset shard hash mismatch for {name}")
+    path = _verified_shard(name)
     if name in RESTRICTED:
         HashChainedJournal(ACCESS_LOG).append({"ts": utc_now().isoformat(), "split": name,
                                               "purpose": "feature_metadata", "breach": False,
                                               "model_id": None, "prereg_sha": None, "look": None})
     return pq.read_table(path, columns=SEALED_METADATA if name in RESTRICTED else None).to_pandas()
+
+
+def _verified_shard(name):
+    spec = read_manifest()["splits"][name]
+    path = ROOT / spec["path"]
+    if sha256_file(path) != spec["sha256"]:
+        raise ValueError(f"Dataset shard hash mismatch for {name}")
+    return path
+
+
+def open_batches(name, columns=None, *, batch_size=2048):
+    if name not in CLASSIFIED_SPLITS or name in RESTRICTED:
+        raise SealedSplitAccess(f"{name} is outside open development")
+    yield from pq.ParquetFile(_verified_shard(name)).iter_batches(batch_size=batch_size, columns=columns)
 
 
 def reserve_sealed_usage(names, *, model_id, lineage, prereg_sha):
