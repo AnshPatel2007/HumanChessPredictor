@@ -1,4 +1,5 @@
 from dataclasses import asdict, dataclass
+from contextlib import nullcontext
 from math import ceil, cos, pi
 import random
 from time import monotonic
@@ -31,11 +32,16 @@ class Settings:
     warmup_steps: int = 300
     patience: int = 6
     count: int | None = None
+    learning_rate: float | None = None
+    weight_decay: float | None = None
+    strict: bool = False
 
 
 def identity(train, val, norm_path, settings, device):
     tracked = ["cp4/train/data.py", "cp4/train/loop.py", "cp4/train/select.py", "cp4/eval/metrics.py",
                "cp4/models/base.py", "cp4/models/linear.py", "cp4/models/mlp.py", "cp4/models/settf.py"]
+    if settings.strict:
+        tracked.append("cp4/train/scaling_data.py")
     return {"settings": asdict(settings), "train_sha256": train.digest, "validation_sha256": val.digest,
             "norm_sha256": sha256_file(norm_path), "device": str(device), "torch": str(torch.__version__),
             "source_sha256": {name: sha256_file(ROOT / name) for name in tracked}}
@@ -95,8 +101,7 @@ def predict(model, dataset, batch_size, window):
 
 
 def assess(model, dataset, batch_size, window, temperature=None):
-    prior = dataset.arrays["legal_logp"]
-    targets = np.asarray(dataset.arrays["y_legal"], dtype=np.int64)
+    prior, targets = dataset.arrays["legal_logp"], dataset.arrays["y_legal"]
     logits = predict(model, dataset, batch_size, window)
     if temperature is None:
         temperature = fit_padded_temperature(logits, targets)
@@ -104,7 +109,16 @@ def assess(model, dataset, batch_size, window, temperature=None):
     return summarize(details), details, float(temperature), logits
 
 
+def attention_context(strict):
+    return torch.nn.attention.sdpa_kernel(torch.nn.attention.SDPBackend.MATH) if strict else nullcontext()
+
+
 def fit(train, val, norm_path, settings, device, window, progress, run):
+    with attention_context(settings.strict):
+        return _fit(train, val, norm_path, settings, device, window, progress, run)
+
+
+def _fit(train, val, norm_path, settings, device, window, progress, run):
     spec = identity(train, val, norm_path, settings, device)
     model_id = f"{settings.family}-{settings.variant}-s{settings.seed}-{sha256_obj(spec)[:14]}"
     directory = MODELS / model_id
@@ -113,6 +127,8 @@ def fit(train, val, norm_path, settings, device, window, progress, run):
         raise ValueError("Training position count or epoch limit is outside the available range")
     total_steps = ceil(n / settings.batch_size) * settings.max_epochs
     warmup = settings.warmup_steps if total_steps > settings.warmup_steps else max(1, total_steps // 3)
+    learning_rate = settings.learning_rate if settings.learning_rate is not None else BASE_LR[settings.family]
+    decay = settings.weight_decay if settings.weight_decay is not None else (.001 if settings.family == "linear" else .01)
     progress.write(force=True, stage="Population model training", dataset=train.directory.name, family=settings.family,
                    seed=settings.seed, total=n * settings.max_epochs, processed=0, checkpointed=0, epoch=0,
                    epochs=settings.max_epochs, positions_per_s=None, eta_s=None, metrics=None)
@@ -126,10 +142,11 @@ def fit(train, val, norm_path, settings, device, window, progress, run):
             return directory, report
         torch.set_num_threads(1)
         set_all(settings.seed)
+        if settings.strict:
+            torch.use_deterministic_algorithms(True, warn_only=False)
         torch.set_float32_matmul_precision("highest")
         model = make_model(settings.family, gated=settings.variant == "gated").to(device)
-        optimizer = torch.optim.AdamW(model.parameters(), lr=BASE_LR[settings.family], betas=(.9, .98),
-                                      weight_decay=.001 if settings.family == "linear" else .01)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, betas=(.9, .98), weight_decay=decay)
         marker = directory / "latest.json"
         step, history = 0, []
         if marker.exists():
@@ -152,7 +169,7 @@ def fit(train, val, norm_path, settings, device, window, progress, run):
             weighted_total, weights, processed = 0.0, 0.0, 0
             for batch in train.batches(settings.batch_size, order):
                 window.check(15)
-                optimizer.param_groups[0]["lr"] = _lr(BASE_LR[settings.family], step, total_steps, warmup)
+                optimizer.param_groups[0]["lr"] = _lr(learning_rate, step, total_steps, warmup)
                 optimizer.zero_grad(set_to_none=True)
                 objective, reported = _loss(model, batch)
                 objective.backward()
@@ -170,8 +187,15 @@ def fit(train, val, norm_path, settings, device, window, progress, run):
             row = {**measured, "epoch": epoch + 1, "temperature": temperature, "train_loss": weighted_total / weights}
             history.append(row)
             path = directory / f"epoch_{epoch + 1:03}.pt"
-            digest = _save(path, {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
-                                  "rng": _rng(), "step": step, "history": history, "spec": spec})
+            if path.exists():
+                digest = sha256_file(path)
+                saved = _load_verified(path, digest)
+                if not settings.strict or saved["spec"] != spec or saved["history"] != history or saved["step"] != step or any(
+                        not torch.equal(saved["model"][name], value.detach().cpu()) for name, value in model.state_dict().items()):
+                    raise ValueError(f"Unpublished checkpoint differs from the replay at {path}")
+            else:
+                digest = _save(path, {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                                      "rng": _rng(), "step": step, "history": history, "spec": spec})
             atomic_write_json(marker, {"file": path.name, "sha256": digest, "spec": spec})
             run.log(f"{model_id} epoch {epoch + 1}: Top-1 {row['top1']:.3%}, calibrated LL {row['log_loss']:.5f}, "
                     f"train LL {row['train_loss']:.5f}")

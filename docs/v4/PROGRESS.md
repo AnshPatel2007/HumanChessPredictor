@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (overnight review 2026-12-03 07:30 CST)
+Current state (WP-15, 2026-12-03)
 
 - v3: Game 8 preflight passed. The committed `v3-live-0A` freeze, release
   code, model and engine assets, runtime versions, score and freeze ledger
@@ -22,10 +22,11 @@ Current state (overnight review 2026-12-03 07:30 CST)
   67.39% on POP-VAL and 67.54% on TGT-DEV-C. These are inspected results.
   G-B0 compute feasibility passed and engine-reference fidelity failed.
   E2 selected FP32 and E1 retained the reserve seal. The archived S1 search
-  budget is cheap, with a numerical tie-break defect identified in review.
-  Resume at the WP-15 budget decision replay and G2 check before the next
-  30,000 POP-TRAIN positions. Block 2 has no checkpoints. Heavy admission is
-  closed. All sealed split outcomes remain unused.
+  budget remains pinned to cheap for reproducibility. WP-15 starts with deep
+  under the corrected pilot rule and compares deep, medium and cheap in
+  matched cohorts. Resume at WP-15 off-hours admission, strict CUDA resume
+  verification, then the independent feature-fidelity replay for the new
+  budgets. All sealed split outcomes remain unused.
 - Research verification:
   - Matilda's versions are reconciled (RESEARCH §3).
   - HumanFish has no URL (RESEARCH §8).
@@ -825,3 +826,42 @@ Verification debts (must be cleared or explicitly accepted)
 
 - Confirm that the Lichess stream endpoint works unauthenticated (WP-19 only).
 - Supply the HumanFish primary source (owner), or keep it marked unverified.
+
+WP-15 scaling log
+
+- 2026-12-03 07:43 CST [13:43 UTC]. Replayed E3 on the archived, paired
+  per-position predictions. Averaging per-position hit deltas before summing
+  introduced floating-point error at an exactly zero cluster-bootstrap
+  endpoint. The corrected bootstrap sums integer hit differences over the
+  three seeds by cluster and divides after resampling. The deep-versus-cheap
+  target upper endpoint is exactly zero. A reliable Top-1 advantage was
+  not established. The preregistered T2 tie-break selected deep, with
+  population log loss lower by 0.00447 and Top-1 higher by 0.21 percentage
+  points. Target Top-1 was lower by 0.57 points. The committed
+  `configs/v4/engine_wp15.json` pins the report and the 500,000-node root,
+  MultiPV 5, 200,000-node candidate recipe. S1 evidence stays reproducible.
+- 2026-12-03. G1 passed overnight. The S1 Set Transformer gained 0.5167
+  percentage points over the last matched doubling, exceeding the G2
+  0.20-point requirement for admission to 50,000. The preregistered WP-15
+  ladder uses 50,000, 100,000 and 200,000 distinct game-and-ply IDs. The last
+  count is a prefix of the frozen 250,000-position block. The ladder uses the
+  leading S1 MLP and the Set Transformer with the strongest measured growth.
+  Calibrate and tune on POP-VAL, check transfer on TGT-VAL, and report
+  TGT-DEV-C and POSTWIN-DEV as inspected evidence. Evaluate E3, E5, E6b, E7, and E-ERR at
+  each block. Take the next block only if matched growth or the fitted
+  projection clears G2 and local resources permit it. The exact stage report,
+  selected seed checkpoints and calibration are anchored in Git.
+- Resume at the background queue. The Game 8 blackout holds extraction and
+  training until the final public result and the production V3 final report
+  agree. The first off-hours worker checks the CUDA interrupted-resume
+  fixture and verifies feature reproducibility on 1,000 shared positions
+  per budget before its first full-budget cohort. It uses the E2 FP32 policy
+  recipe. Verified feature shards, tensor packs, metrics and completed epochs
+  are reusable after a cutoff. The storage guard reserves 40 GiB free on
+  the system and workspace volumes.
+- At the measured rates of 2.08, 5.15 and 9.282 positions/s for deep, medium
+  and cheap, respectively, the first block requires roughly 17 hours of
+  combined engine time before cache reuse. This includes the validation and
+  target development packs and the repeated determinism fixture. It excludes
+  extra format experiments and training. Use the measured progress across
+  verified off-hours windows for scheduling.
