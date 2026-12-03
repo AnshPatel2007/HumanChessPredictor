@@ -1,7 +1,9 @@
 """Evaluate the preregistered engine-budget pilot from paired development predictions."""
 
 import argparse
+from datetime import datetime
 from pathlib import Path
+import re
 import sys
 
 import numpy as np
@@ -14,14 +16,58 @@ from cp4.common.io import atomic_write_json, atomic_write_text
 from cp4.common.paths import DATA, ROOT
 from cp4.common.runrec import RunRecord, utc_stamp
 from cp4.eval.bootstrap import paired_mean_delta
-from cp4.features import extract
+from cp4.features import assemble, extract
 
 
 GROUPS = ("pilot_compare", "pilot_transfer")
 PILOT_RUNS = DATA / "models/pilot_engine_budget_v1"
 
 
-def paired(a, b, *, target=None):
+def verify_paired_tensors(prereg, phase):
+    suffix = "_extended" if phase == "extended" else ""
+    for group in ("pilot_train", "pilot_tune", *GROUPS):
+        baseline, expected_ids = None, None
+        for arm in prereg["arms"]:
+            spec = assemble.settings_for(arm)
+            directory = assemble.locate_tensors(spec, "full", group + suffix)
+            arrays, meta = assemble.open_tensors(directory)
+            aligned = {name: arrays[name] for name in ("legal_logp", "legal_cand", "y_legal")}
+            position_ids = [row["pos_id"] for row in meta]
+            if baseline is None:
+                baseline, expected_ids = aligned, position_ids
+            elif position_ids != expected_ids or any(not np.array_equal(arrays, baseline[name]) for name, arrays in aligned.items()):
+                raise ValueError(f"The engine arms used different positions, legal priors or candidates in {group}")
+
+
+def extraction_times(phase):
+    folders = sorted((DATA / "runs/v4_extract_features").glob("[0-9]*"), reverse=True)
+    for folder in folders:
+        if not (folder / "feature_summary.json").is_file():
+            continue
+        config = extract.configuration(folder / "run.json")["config"]
+        if (config["plan"] != "pilot" or bool(config["extended"]) != (phase == "extended")
+                or config["determinism_check"] or config["arms"]):
+            continue
+        durations = {}
+        previous = None
+        log = (folder / "run.log").read_text(encoding="utf-8")
+        for line in log.splitlines():
+            match = re.match(r"(\S+) (noeng|cheap|medium|deep)/pilot_\S+: coverage .*failures (\d+)/(\d+)", line)
+            if match:
+                stamp, arm, failures, n = match.groups()
+                end = datetime.fromisoformat(stamp)
+                if previous is not None and arm != "noeng":
+                    stage = durations.setdefault(arm, {"seconds": 0.0, "positions": 0, "failures": 0})
+                    stage["seconds"] += (end - previous).total_seconds()
+                    stage["positions"] += int(n)
+                    stage["failures"] += int(failures)
+                previous = end
+        return {"run": folder.name, "includes_cached_work": phase == "extended" or bool(re.search(r"\b[1-9]\d* resumed", log)),
+                "arms": durations}
+    return None
+
+
+def paired(a, b, *, target=None, phase_label=None):
     def fingerprints(rows):
         return [(row["pos_id"], row["played"], row["game_id"], row["event_key"]) for row in rows]
 
@@ -31,9 +77,13 @@ def paired(a, b, *, target=None):
     if any(row["legal_moves"] != original["legal_moves"] for series in (*a, *b)
            for row, original in zip(series, a[0], strict=True)):
         raise ValueError("A pilot arm has a different legal-move universe")
-    if target is not None:
-        a = [[row for row in series if row["target"] == target] for series in a]
-        b = [[row for row in series if row["target"] == target] for series in b]
+    if target is not None or phase_label is not None:
+        include = [i for i, row in enumerate(a[0]) if (target is None or row["target"] == target)
+                   and (phase_label is None or phase_label in row["categories"])]
+        a = [[series[i] for i in include] for series in a]
+        b = [[series[i] for i in include] for series in b]
+        if not include:
+            return None
     hits = lambda series: np.asarray([[row["hit"] for row in rows] for rows in series], dtype=np.float64)
     deltas = hits(a) - hits(b)
     diff = paired_mean_delta(deltas.mean(axis=0), [row["event_key"] or row["game_id"] for row in a[0]])
@@ -72,12 +122,16 @@ def decisions(samples, results, prereg, phase):
         top, base = results[a]["pilot_compare"], results[b]["pilot_compare"]
         ll_gap = top["log_loss"] - base["log_loss"]
         practical = max(.003, dev["seed_sd"])
-        passes = (dev["delta"] >= practical and dev["ci95"][0] > 0 and ll_gap <= .005
-                  and top["ece"] <= .02 and transfer["ci95"][1] >= 0)
+        accuracy_signal = dev["delta"] >= practical and dev["ci95"][0] > 0 and transfer["ci95"][1] >= 0
+        calibration_passes = ll_gap <= .005 and top["ece"] <= .02
+        passes = accuracy_signal and calibration_passes
         comparisons[label] = {"population": dev, "target": transfer, "practical_margin": practical,
-                              "ll_gap": ll_gap, "passes": passes,
+                              "ll_gap": ll_gap, "passes": passes, "t4_review": accuracy_signal and not calibration_passes,
                               "target_by_player": {name: paired(samples[a]["pilot_transfer"], samples[b]["pilot_transfer"],
-                                                                target=name) for name in ("gukesh", "sindarov")}}
+                                                                target=name) for name in ("gukesh", "sindarov")},
+                              "descriptive_population_by_phase": {
+                                  phase: paired(samples[a]["pilot_compare"], samples[b]["pilot_compare"], phase_label=phase)
+                                  for phase in ("K-OPEN", "K-MID", "K-LATE")}}
     engine = "cheap"
     for arm in ("medium", "deep"):
         if comparisons[f"{arm}-{engine}"]["passes"]:
@@ -88,6 +142,8 @@ def decisions(samples, results, prereg, phase):
     uncertain = any(row["population"]["ci95"][1] >= row["practical_margin"] and not row["passes"] for row in relevant)
     target_signal = any(row["target"]["ci95"][0] > 0 and row["population"]["ci95"][1] > 0 for row in relevant)
     status = "extend" if phase == "primary" and (uncertain or target_signal) else "selected"
+    if phase == "extended" and any(row["t4_review"] for row in relevant):
+        status = "calibration_review"
     if status == "selected" and engine == "cheap" and phase == "extended":
         # Apply the approved T2 tie-break if a budget offers a genuine calibrated log-loss gain.
         for arm in ("medium", "deep"):
@@ -109,10 +165,13 @@ def main():
     with RunRecord(Path(__file__), vars(args)) as run:
         prereg = extract.configuration(extract.PILOT)
         run.artifact(extract.PILOT, input=True)
+        verify_paired_tensors(prereg, phase)
         samples, results = measurements(prereg, phase, run)
         comparisons, choice = decisions(samples, results, prereg, phase)
+        timing = extraction_times(phase)
         path = DATA / "reports" / f"E3_engine_pilot_{phase}_{utc_stamp(run.start)}.json"
         atomic_write_json(path, {"phase": phase, "scope": "inspected development", "results": results,
+                                 "identical_positions_candidates_and_dsc": True, "extraction_timing": timing,
                                  "paired": comparisons, "decision": choice})
         lines = ["# Engine budget pilot", "", f"{phase.capitalize()} stage. Inspected development results.", "",
                  "| Arm | Split | Positions | Events | Top-1 | Calibrated log loss | ECE | Coverage |",
@@ -127,6 +186,12 @@ def main():
             widths = [f"{100 * value[g]['delta']:+.2f} ({100 * value[g]['ci95'][0]:+.2f}, "
                       f"{100 * value[g]['ci95'][1]:+.2f})" for g in ("population", "target")]
             lines.append(f"| {label} | {' | '.join(widths)} | {value['passes']} |")
+        if timing and timing["arms"]:
+            lines += ["", "Engine extraction wall time in the completed pilot invocation, including verified cache reuse when present.",
+                      "", "| Arm | Positions | Minutes | Positions/s |", "| --- | ---: | ---: | ---: |"]
+            for arm, result in timing["arms"].items():
+                elapsed = result["seconds"]
+                lines.append(f"| {arm} | {result['positions']:,} | {elapsed / 60:.1f} | {result['positions'] / max(elapsed, .001):.2f} |")
         lines += ["", f"Pilot decision **{choice['status']}**. Current engine candidate **{choice['candidate']}**."]
         atomic_write_text(path.with_suffix(".md"), "\n".join(lines) + "\n")
         run.artifact(path)

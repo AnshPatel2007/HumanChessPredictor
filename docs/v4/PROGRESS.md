@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 23:12 CST)
+Current state (updated 2026-12-02 23:20 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -510,6 +510,37 @@ Results log (append-only)
   be cached independently of the engine choice. The running extraction
   reuses E1, E2 and pilot shards only where their verified configuration
   and ordered position identities match.
+
+- 2026-12-02 23:15 CST [2026-12-03 05:15 UTC], additional B0 fidelity
+  review using the existing 200 reference rows. The cheap recipe matched the
+  exact reference winner in 48 of 85 cases with mean absolute expected-score
+  error at or below 0.01. Medium matched 62 of 96 and deep matched 80 of 112.
+  Among the 43 opening positions, exact winner agreement was 27, 29 and 25
+  for cheap, medium and deep. Over the other 157 it was 98, 105 and 108.
+  Low numeric error and high rank correlation on this mixed workload do not
+  guarantee a stable first choice. This is reference-engine agreement only.
+  The controlled human move comparison remains the engine-budget decision.
+
+  S1 now has all 60,240 verified FP32 policies, with exact cached shards
+  reused where possible. TGT-DEV-C legacy alignment matched 5,176 of 5,176
+  positions for both V1-CACHED (3,315 hits) and V1-DET (3,355 hits).
+  WCC-RETRO matched 444 of 540 for each baseline (277 and 276 hits). Those
+  baselines cover Games 1–6. Game 7 has no archived V1 policy, and the WCC
+  subset is reported with its actual paired denominator. The cheap pilot arm
+  has completed extraction and assembly, and the medium arm is checkpointing.
+  A guarded continuation is waiting on the existing primary extraction and
+  uses its saved shards before making any engine-budget decision.
+
+- 2026-12-02 23:20 CST [2026-12-03 05:20 UTC], all three cheap pilot seeds
+  completed training, with the comparison predictions available for the
+  planned four-arm analysis. Audited all 11,291 engine-free and cheap
+  tensor rows. Position IDs, full legal priors, candidate slots and human
+  labels match exactly. Independently produced E1 and E2 FP32 checkpoints
+  also match byte for byte on 7,000 shared POP-VAL positions. The complete
+  WP-10 1,000-position engine determinism check remains scheduled against
+  the eventual S1 budget. The latest CP4 suite passed 57 tests, including
+  a worker timeout and retry fixture. Legacy pin verification passed for
+  23,907 files against the original rollback plus the approved 0A hashes.
 
 ### WP-00 code map
 

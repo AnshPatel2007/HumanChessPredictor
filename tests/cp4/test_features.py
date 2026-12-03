@@ -1,3 +1,4 @@
+from concurrent.futures import Future
 from datetime import date
 
 import chess
@@ -6,6 +7,7 @@ import pytest
 
 from cp4.data.ledger import SealedSplitAccess, open_batches
 from cp4.features import assemble, candidates, featurize, positions, store
+from cp4.features import engine as engine_work
 from cp4.features.repertoire import Repertoire
 
 
@@ -88,3 +90,49 @@ def test_feature_loader_never_exposes_sealed_moves():
     for split in ("POP-TEST-A", "TGT-TEST", "POSTWIN-RESERVE", "WCC-PROSPECTIVE"):
         with pytest.raises(SealedSplitAccess):
             next(open_batches(split, ["moves_uci"]))
+
+
+def test_expired_position_restarts_only_its_engine(monkeypatch, tmp_path):
+    launched = []
+
+    class Engine:
+        options = {}
+
+        def __init__(self):
+            self.returncode = Future()
+            self.closed = False
+
+        def configure(self, _):
+            pass
+
+        def ping(self):
+            pass
+
+        def close(self):
+            self.closed = True
+            self.returncode.set_result(0)
+
+    def spawn(*_, **__):
+        new = Engine()
+        launched.append(new)
+        return new
+
+    def search(process, *_):
+        if process is launched[0]:
+            raise TimeoutError("first position exceeded UCI timeout")
+        return [{"move": "e2e4", "nodes": 20}]
+
+    monkeypatch.setattr(engine_work.chess.engine.SimpleEngine, "popen_uci", spawn)
+    monkeypatch.setattr(engine_work, "search", search)
+    monkeypatch.setattr(engine_work, "_one_candidate", lambda _, board, move, nodes: {"move": move, "nodes": nodes})
+    work = engine_work.Worker(tmp_path / "fixture.exe", {"task_timeout_s": 120, "threads": 1, "hash_mb": 64,
+                                                         "shallow_depth": 6, "shallow_multipv": 5,
+                                                         "candidate_settings": SETTINGS})
+    moves = sorted(move.uci() for move in chess.Board().legal_moves)
+    prior = {"moves": moves, "logp": [-.1 if move == "e2e4" else -5 for move in moves]}
+    recipe = {"root_nodes": 50, "root_multipv": 1, "candidate_nodes": 30}
+    actual = work.analyze({"pos_id": "g:0", "history": []}, prior, recipe, "shared_dsc_only", None)
+    assert len(launched) == 2 and launched[0].closed and not launched[1].closed
+    assert not actual["failed"] and actual["cand_moves"] == ["e2e4"]
+    work.close()
+    assert launched[1].closed

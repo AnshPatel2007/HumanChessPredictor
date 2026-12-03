@@ -81,6 +81,9 @@ def main():
                 pilot(run, args.workers, extended=False, existing=args.existing_feature_run)
             if not SELECTED.exists():
                 pilot(run, args.workers, extended=True)
+            if not SELECTED.exists():
+                run.log("The extended pilot requires T4 calibration review before production feature extraction.")
+                return 3
             commit_selected(run)
             if args.through == "pilot":
                 return
