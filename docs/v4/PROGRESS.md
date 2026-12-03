@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 17:57 CST)
+Current state (updated 2026-12-02 18:00 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -390,6 +390,13 @@ Results log (append-only)
   - The full CP4 suite passed 46 tests. B0's first planned measurement has
     completed (one engine, 300 positions, 0.79 positions/s). Further workers,
     the sustained run and the benchmark grid remain in progress.
+- 2026-12-02 18:00 CST [2026-12-03 00:00 UTC], B0 checkpoint. Full
+  `scripts/v4_benchmark.py full --resume` campaign active as process 8684.
+  One- and two-worker 300-position sections completed at 0.79 and 1.36
+  positions/s. The active stdout is `data/v4/diagnostics/wp09_b0_full.out`.
+  The guard's next stop deadline is Dec 3 at 07:15 Central. WP-10 awaits
+  B0 feasibility. Re-running the Game 8 freeze command returned the same
+  already committed blob without adding a new freeze record.
 
 ### WP-00 code map
 
