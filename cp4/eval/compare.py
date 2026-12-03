@@ -10,13 +10,23 @@ from cp4.eval.bootstrap import paired_mean_delta
 from cp4.eval.metrics import summarize
 
 
+def cluster_unit(split):
+    return "game" if split.startswith(("TGT-", "WCC-")) else "event"
+
+
+def cluster_key(row, unit=None):
+    if (unit or cluster_unit(row["split"])) == "game":
+        return row["game_id"]
+    return row["event_key"] or row["game_id"]
+
+
 def comparison(a, b):
     if [row["pos_id"] for row in a] != [row["pos_id"] for row in b]:
         raise ValueError("Paired rows are in different position order")
     if [row["played"] for row in a] != [row["played"] for row in b]:
         raise ValueError("Paired positions have different human moves")
     return paired_mean_delta(np.array([row["hit"] for row in a], dtype=np.float64) - [row["hit"] for row in b],
-                             [row["event_key"] or row["game_id"] for row in a])
+                             [cluster_key(row) for row in a])
 
 
 def prediction_rows(dataset, details, probs=None):
@@ -54,5 +64,5 @@ def category_metrics(rows):
                                    "rank": np.array([row["rank"] for row in group]),
                                    "confidence": np.array([row["confidence"] for row in group]),
                                    "nll": np.array([row["nll"] for row in group])}),
-                       "events": len({row["event_key"] or row["game_id"] for row in group})}
+                       "clusters": len({cluster_key(row) for row in group}), "cluster_unit": cluster_unit(group[0]["split"])}
             for category, group in sorted(bins.items())}

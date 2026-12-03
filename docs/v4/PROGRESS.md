@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 23:20 CST)
+Current state (updated 2026-12-02 23:32 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -553,6 +553,31 @@ Results log (append-only)
   on the population slice. ECE was 2.40%, above the T1 limit of 2.00%.
   The cheap feature signal warrants the full comparison. Medium and deep
   results and any T4 calibration work determine the search-budget decision.
+
+- 2026-12-02 23:32 CST [2026-12-03 05:32 UTC], the interim TGT-VAL cheap
+  gain also holds using the approved 56-game bootstrap. The paired gain
+  remains +6.50 pp with a 95% CI of +5.00 to +8.07 pp. It was +6.51 pp
+  for Gukesh (1,510 positions) and +6.48 pp for Sindarov (1,281 positions).
+  The pilot retains its preregistered event-cluster sensitivity estimate.
+  S1 uses event clusters for population splits and game clusters for target
+  and WCC splits. The S1 error report averages legal logits across seeds
+  and fits a single positive ensemble temperature on POP-VAL.
+
+  T4 tried three positive phase-specific temperatures, fitted on the
+  1,500 tuning positions with shrinkage toward the pooled temperature.
+  Every legal ranking stayed identical. Comparison ECE went from 2.40%
+  to 2.57% and target ECE from 2.50% to 3.09%. Calibrated log loss also
+  rose on both slices. The pooled calibrator stays in the pilot. The
+  failed alternative is in `T4_pilot_cheap_primary_20261203T053101_132437Z.json`,
+  SHA-256 `c93e1e0ceba015e65b5f22b3518cabd60f2c66e55112628fc7171355c93ed03c`.
+
+- 2026-12-02 23:35 CST [2026-12-03 05:35 UTC], the complete CP4 suite
+  passed 59 tests, including G1's transfer and calibration requirements.
+  On 11,291 cheap-arm positions, finalized raw shards took 6.70 MB, the
+  retained partial checkpoints took 9.59 MB, and tensor arrays took
+  42.36 MB. That is about 5.2 kB per position before tensor metadata and
+  shared DSC policies. The cheap-arm pilot measurements project about
+  0.31 GB across the 60,240 S1 positions for those three components.
 
 ### WP-00 code map
 

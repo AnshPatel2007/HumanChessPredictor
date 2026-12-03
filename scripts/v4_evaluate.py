@@ -13,7 +13,7 @@ from cp4.common.io import atomic_write_json
 from cp4.common.paths import DATA
 from cp4.common.runrec import RunRecord
 from cp4.common.winpower import keep_awake
-from cp4.eval.compare import category_metrics, write_predictions
+from cp4.eval.compare import category_metrics, cluster_key, cluster_unit, write_predictions
 from cp4.eval.legacy import cached_matches, cached_tables, shared_scores
 from cp4.eval.metrics import per_position, summarize
 from cp4.features import assemble, extract, sampling
@@ -50,7 +50,7 @@ def collect(directory, split, window, run, device, baseline=None):
     path = DATA / "predictions" / name / f"{split}.parquet"
     rows = write_predictions(path, dataset, details, probs)
     run.artifact(path)
-    return {**metrics, "event_clusters": len({row["event_key"] or row["game_id"] for row in rows}),
+    return {**metrics, "clusters": len({cluster_key(row) for row in rows}), "cluster_unit": cluster_unit(split),
             "coverage": float(np.mean([row["in_candidates"] for row in rows])),
             "argmax_other": sum(row["argmax_other"] for row in rows), "categories": category_metrics(rows)}
 

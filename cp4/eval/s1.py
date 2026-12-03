@@ -11,7 +11,7 @@ from cp4.common.io import atomic_write_json, atomic_write_text
 from cp4.common.paths import DATA
 from cp4.common.runrec import utc_stamp
 from cp4.eval.bootstrap import paired_mean_delta
-from cp4.eval.compare import category_metrics, write_predictions
+from cp4.eval.compare import category_metrics, cluster_key, cluster_unit, write_predictions
 from cp4.eval.legacy import cached_matches, cached_tables, shared_scores
 from cp4.eval.metrics import per_position, summarize
 from cp4.features import assemble, extract, sampling, schema
@@ -29,12 +29,9 @@ def _probs(logits, temperature):
     return np.exp(scores - logsumexp(scores, axis=1, keepdims=True))
 
 
-def _events(dataset):
-    return [row["event_key"] or row["game_id"] for row in dataset.metadata]
-
-
 def seed_summary(measures):
-    return {name: float(np.mean([value[name] for value in measures])) for name in ("top1", "log_loss", "ece", "mrr")}
+    return {name: float(np.mean([value[name] for value in measures])) for name in ("top1", "log_loss", "ece", "mrr")} | {
+        "top1_seed_sd": float(np.std([value["top1"] for value in measures], ddof=1))}
 
 
 def select_family(models):
@@ -134,9 +131,10 @@ def run_s1(window, progress, run, device):
             entries.append(result["selected"]["top1"])
         curves[family, n] = entries
     winner, family_results, rule_log = select_family(models)
-    target_metrics, target_top1, error_tables, paired = {}, {}, {}, {}
+    target_metrics, target_top1, error_tables, paired, ensembles = {}, {}, {}, {}, {}
+    ensemble_temperature = None
     for split, data in datasets.items():
-        measures, hits, mean_policy = [], [], np.zeros_like(baseline_scores[split])
+        measures, hits, mean_logits = [], [], np.zeros_like(baseline_scores[split])
         for seed in SEEDS:
             folder = full_paths[winner, seed]
             model, temperature = loop.load_model(folder, device)
@@ -147,14 +145,20 @@ def run_s1(window, progress, run, device):
             run.artifact(output)
             measures.append(metrics)
             hits.append(details["top1"])
-            mean_policy += probs / len(SEEDS)
+            mean_logits += logits / len(SEEDS)
         seed_hits = np.array(hits, dtype=np.float64).mean(axis=0)
         target_top1[split] = seed_hits
         metrics = seed_summary(measures)
         target_metrics[split] = metrics
-        paired[split] = paired_mean_delta(seed_hits - dsc_details[split]["top1"], _events(data))
+        paired[split] = paired_mean_delta(seed_hits - dsc_details[split]["top1"], [cluster_key(row) for row in data.metadata])
+        paired[split]["cluster_unit"] = cluster_unit(split)
+        if split == "POP-VAL":
+            ensemble_temperature = fit_padded_temperature(mean_logits, data.arrays["y_legal"])
+        detail = per_position(mean_logits, data.arrays["legal_logp"], data.arrays["y_legal"], ensemble_temperature)
+        ensembles[split] = summarize(detail)
         if split in {"POP-VAL", "TGT-DEV-C"}:
-            error_tables[split] = _errors(split, samples, spec, data, mean_policy, dsc_details[split], window, run)
+            ensemble_probs = _probs(mean_logits, ensemble_temperature)
+            error_tables[split] = _errors(split, samples, spec, data, ensemble_probs, dsc_details[split], window, run)
     ablations = _ablation(variants, spec, datasets["POP-VAL"], window, run, device)
     scored = {split: [{"player": player, "n": int(mask.sum()), "top1": float(target_top1[split][mask].mean()),
                        "dsc_top1": float(dsc_details[split]["top1"][mask].mean())}
@@ -166,7 +170,8 @@ def run_s1(window, progress, run, device):
     report = {"gate": verdict, "scope": "inspected development and retrospective", "winning_family": winner,
               "model_ids": [entry["model_id"] for entry in models[winner]], "baselines": baselines,
               "E4a": family_results, "selection": rule_log, "E6a": ablations, "E-LC": _curve_summary(curves),
-              "E-ERR": error_tables, "results": target_metrics, "per_player": scored,
+              "E-ERR": error_tables, "results": target_metrics, "ensembles": ensembles,
+              "ensemble_temperature": ensemble_temperature, "per_player": scored,
               "paired_vs_dsc": paired, "feature_config_sha256": sha256_obj(spec)}
     _report(report, run)
     return report
@@ -236,13 +241,13 @@ def _report(report, run):
     atomic_write_json(base.with_suffix(".json"), report)
     lines = ["# S1 population evaluation", "", f"G1 **{report['gate']}**. Selected family **{report['winning_family']}**.",
              "All scores below are inspected development or WCC retrospective measurements.", "",
-             "| Split | Positions | Events | DSC Top-1 | Model mean Top-1 | Paired delta and 95% CI (pp) |",
+             "| Split | Positions | Clusters | DSC Top-1 | Model mean Top-1 | Paired delta and 95% CI (pp) |",
              "| --- | ---: | ---: | ---: | ---: | ---: |"]
     for split, paired in report["paired_vs_dsc"].items():
         dsc = report["baselines"][split]["dsc"]["top1"]
         score = report["results"][split]["top1"]
         lo, hi = paired["ci95"]
-        lines.append(f"| {split} | {paired['n']:,} | {paired['clusters']} | {dsc:.2%} | {score:.2%} | "
+        lines.append(f"| {split} | {paired['n']:,} | {paired['clusters']} {paired['cluster_unit']} | {dsc:.2%} | {score:.2%} | "
                      f"{100 * paired['delta']:+.2f} [{100 * lo:+.2f}, {100 * hi:+.2f}] |")
     atomic_write_text(base.with_suffix(".md"), "\n".join(lines) + "\n")
     run.artifact(base.with_suffix(".json"))

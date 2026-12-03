@@ -4,7 +4,9 @@ import torch
 
 from cp4.common.guard import HeavyWindowClosed
 from cp4.eval.bootstrap import paired_mean_delta
+from cp4.eval.compare import cluster_key, cluster_unit
 from cp4.eval.metrics import fit_padded_temperature, per_position, ranked, summarize
+from cp4.eval.s1 import gate
 from cp4.features.schema import CONTEXT_NAMES, MOVE_NAMES, OTHER
 from cp4.models.base import legal_logits, make_model
 from cp4.train import loop
@@ -47,6 +49,26 @@ def test_manual_metrics_and_paired_fixture():
     pairs = np.array([.1, .3] * 50)
     ci = paired_mean_delta(pairs, groups, resamples=500)
     assert ci["ci95"] == pytest.approx([.2, .2])
+
+
+def test_approved_cluster_units_and_per_position_temperature():
+    event = {"event_key": "round-robin", "game_id": "board-13"}
+    assert cluster_key({**event, "split": "POP-VAL"}) == "round-robin"
+    for split in ("TGT-VAL", "WCC-RETRO"):
+        assert cluster_unit(split) == "game"
+        assert cluster_key({**event, "split": split}) == "board-13"
+    prior = np.log([[.42, .406, .174], [.15, .4, .45]])
+    hot_cold = np.array([[.5], [3]])
+    assert np.array_equal(ranked(prior / hot_cold, prior), ranked(prior, prior))
+
+
+def test_g1_requires_transfer_and_calibration():
+    population = {"delta": .018, "ci95": [.009, .026]}
+    target = {"delta": .012, "ci95": [-.002, .025]}
+    assert gate(population, target, .003, .019) == "PASS"
+    assert gate(population, {**target, "delta": .009}, .003, .019) == "WEAK"
+    assert gate(population, target, .006, .019) == "WEAK"
+    assert gate({**population, "delta": .004}, target, .003, .019) == "FAIL"
 
 
 class Dataset:

@@ -16,6 +16,7 @@ from cp4.common.io import atomic_write_json, atomic_write_text
 from cp4.common.paths import DATA, ROOT
 from cp4.common.runrec import RunRecord, utc_stamp
 from cp4.eval.bootstrap import paired_mean_delta
+from cp4.eval.compare import cluster_key
 from cp4.eval.metrics import fit_padded_temperature, per_position, summarize as policy_metrics
 from cp4.features import assemble, extract
 
@@ -83,7 +84,7 @@ def reference_dsc(phase):
     return report
 
 
-def paired(a, b, *, target=None, phase_label=None):
+def paired(a, b, *, target=None, phase_label=None, unit="event"):
     def fingerprints(rows):
         return [(row["pos_id"], row["played"], row["game_id"], row["event_key"]) for row in rows]
 
@@ -102,8 +103,9 @@ def paired(a, b, *, target=None, phase_label=None):
             return None
     hits = lambda series: np.asarray([[row["hit"] for row in rows] for rows in series], dtype=np.float64)
     deltas = hits(a) - hits(b)
-    diff = paired_mean_delta(deltas.mean(axis=0), [row["event_key"] or row["game_id"] for row in a[0]])
-    return {**diff, "seed_deltas": deltas.mean(axis=1).tolist(), "seed_sd": float(deltas.mean(axis=1).std(ddof=1))}
+    diff = paired_mean_delta(deltas.mean(axis=0), [cluster_key(row, unit) for row in a[0]])
+    return {**diff, "cluster_unit": unit, "seed_deltas": deltas.mean(axis=1).tolist(),
+            "seed_sd": float(deltas.mean(axis=1).std(ddof=1))}
 
 
 def summarize(seeds):
@@ -143,8 +145,9 @@ def decisions(samples, results, prereg, phase):
         passes = accuracy_signal and calibration_passes
         comparisons[label] = {"population": dev, "target": transfer, "practical_margin": practical,
                               "ll_gap": ll_gap, "passes": passes, "t4_review": accuracy_signal and not calibration_passes,
+                              "target_game_cluster": paired(samples[a]["pilot_transfer"], samples[b]["pilot_transfer"], unit="game"),
                               "target_by_player": {name: paired(samples[a]["pilot_transfer"], samples[b]["pilot_transfer"],
-                                                                target=name) for name in ("gukesh", "sindarov")},
+                                                                target=name, unit="game") for name in ("gukesh", "sindarov")},
                               "descriptive_population_by_phase": {
                                   phase: paired(samples[a]["pilot_compare"], samples[b]["pilot_compare"], phase_label=phase)
                                   for phase in ("K-OPEN", "K-MID", "K-LATE")}}
