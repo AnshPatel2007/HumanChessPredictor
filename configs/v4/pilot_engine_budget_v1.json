@@ -1,0 +1,21 @@
+{
+  "id": "pilot_engine_budget_v1",
+  "purpose": "Inspected development comparison before selecting the S1 engine budget",
+  "seed": 20261202,
+  "train": {"split": "POP-TRAIN", "count": 4000},
+  "validation": {"split": "POP-VAL", "tune_count": 1500, "compare_count": 3000, "disjoint_by": "event_key"},
+  "transfer": {"split": "TGT-VAL", "count": "all eligible", "role": "development check, no fitting or selection"},
+  "arms": {
+    "noeng": null,
+    "cheap": {"root_nodes": 50000, "root_multipv": 1, "candidate_nodes": 30000},
+    "medium": {"root_nodes": 250000, "root_multipv": 5, "candidate_nodes": 60000},
+    "deep": {"root_nodes": 500000, "root_multipv": 5, "candidate_nodes": 200000}
+  },
+  "candidate_mode": "shared_dsc_only",
+  "candidate_settings": {"dsc_topk": 12, "dsc_min_p": 0.01, "k_max": 24},
+  "engine": {"shallow_depth": 6, "shallow_multipv": 5, "threads": 1, "hash_mb": 64, "task_timeout_s": 120},
+  "training": {"family": "mlp", "seeds": [0, 1, 2], "batch_size": 128, "max_epochs": 30, "warmup_steps": 30, "patience": 6},
+  "metrics": "Full-legal-move Top-1 is primary. Report calibrated log loss, 15-bin equal-mass ECE, coverage, failures, seed spread and actual feature runtime. Fit all parameters and normalization without accessing comparison or transfer results.",
+  "comparisons": ["cheap-noeng", "medium-cheap", "deep-cheap", "deep-medium"],
+  "decision": "Apply EXPERIMENTS T1-T4 with paired event bootstrap on per-position mean correctness across seeds. Prefer a stronger budget when it improves POP-VAL Top-1 by at least max(0.30 pp, across-seed paired SD), the paired interval excludes zero, calibrated LL increases at most 0.005, ECE is at most 0.02 and TGT-VAL does not show clear harm. A clear target-development gain merits further testing when POP-VAL is uncertain. If intervals cannot distinguish practical gains, extend with the remaining POP-VAL data and a nested 8k training prefix before taking an inconclusive cost tie-break. Report every arm and treat pilot estimates as development evidence. No sealed sets are in scope."
+}

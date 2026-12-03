@@ -1,0 +1,29 @@
+{
+  "stockfish_path": "engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe",
+  "threads": 1,
+  "hash_mb": 64,
+  "uci_show_wdl": true,
+  "shallow": {
+    "depth": 6,
+    "multipv": 5
+  },
+  "root": {
+    "nodes": 50000,
+    "multipv": 1
+  },
+  "candidate": {
+    "nodes": 30000
+  },
+  "residual_pass": {
+    "enabled": false,
+    "nodes": 200000
+  },
+  "candidate_set": {
+    "dsc_topk": 12,
+    "sf_shallow": 5,
+    "sf_root": 1,
+    "dsc_min_p": 0.01,
+    "k_max": 24
+  },
+  "task_timeout_s": 120
+}

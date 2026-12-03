@@ -1,0 +1,7 @@
+{
+  "model": "dsc-150m",
+  "batch_size": 512,
+  "precision": "fp32",
+  "status": "provisional_pending_E2",
+  "history": "auto"
+}

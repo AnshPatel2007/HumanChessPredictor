@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 18:00 CST)
+Current state (updated 2026-12-02 22:35 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -17,7 +17,9 @@ Current state (updated 2026-12-02 18:00 CST)
   against the FIDE schedule and Lichess Game 8 board.
 - v4: WP-00 through WP-03 and WP-05 through WP-08 complete. G0 passed.
   The split manifest has been committed, and no sealed outcomes were accessed.
-  The full B0 benchmark is running under WP-09. The Game 8 runbook and v3
+  WP-09 is complete. G-B0 compute feasibility passed. No search recipe met
+  all three reference-fidelity thresholds. WP-10 starts with a paired pilot
+  to measure human prediction across four engine budgets. The Game 8 runbook and v3
   pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -65,8 +67,8 @@ Work-package checklist
 │ 08  │ Data ingest, splits        │ 05         │ Done            │ 109,626     │
 │     │ manifest, ledger           │            │                 │ unique games│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 09  │ B0 benchmark, chosen       │ 05 (08     │ In progress     │ Pilot passed│
-│     │ configs                    │ optional)  │                 │ full queued │
+│ 09  │ B0 benchmark, chosen       │ 05 (08     │ Done            │ G-B0 pass   │
+│     │ configs                    │ optional)  │                 │ Fidelity low│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │     │ Sampling & feature         │            │ ☐ S1 ☐ B2 ☐     │             │
 │ 10  │ extraction (S1, then       │ 08, 09     │ TEST-A ☐ TEST-B │             │
@@ -112,7 +114,7 @@ Gates
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
 │ G0 baseline integrity     │ Dec 2         │ Pass   │ Proceed  │ E0 report      │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
-│ G-B0 feasibility          │ Dec 3 07:15   │ ☐      │          │                │
+│ G-B0 feasibility          │ Dec 3 07:15   │ Pass   │ Pilot    │ B0 report      │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
 │ G1 small-scale signal     │ Dec 4 07:15   │ ☐      │          │                │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
@@ -397,6 +399,47 @@ Results log (append-only)
   The guard's next stop deadline is Dec 3 at 07:15 Central. WP-10 awaits
   B0 feasibility. Re-running the Game 8 freeze command returned the same
   already committed blob without adding a new freeze record.
+
+- 2026-12-02 22:35 CST [2026-12-03 04:35 UTC], WP-09 complete. The B0 reports
+  finished at 19:19 CST. Their SHA-256 digests are in `configs/v4/b0_results.sha256`.
+  G-B0 computational feasibility passed. The 14-worker sustained run measured
+  4.90 positions/s over 30 minutes. The complete 60,247-position S1 upper
+  bound, including validation and all target workloads, was estimated at
+  1.54 hours of serial feature extraction for the cheap recipe. Estimated
+  storage was 1.99 GB per 500,000 positions and the one-worker live p95 under
+  simulated v3 load was 0.91 seconds. Neither B0 nor this review launched a
+  production v3 or v4 spectator process.
+
+  B0 fidelity failed. The cheap recipe returned median Spearman 0.9166 and
+  mean absolute expected-score error 0.0213. Its exact best-move agreement was
+  62.5% against the 1M-node-per-candidate reference on 200 positions, below
+  the 85% threshold. The best agreement across all 120 recipes was 68.5%.
+  This statistic compares the engine's two winners within each candidate set,
+  breaking ties by centipawns and UCI. It gives no partial credit for near
+  misses. The per-position grid retains aggregate errors and cannot identify
+  how many disagreements came from near ties. Candidate coverage at the cheap
+  setting was 99.6% on the B0 mixture. Full S1 coverage remains to be measured.
+
+  | B0 recipe | Root nodes / MultiPV | Nodes/candidate | Median ρ | Best agreement | Mean absolute ES error | Jaccard within 25 cp | Projected S1 extraction |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cheap | 50k / 1 | 30k | 0.9166 | 62.5% | 0.0213 | 0.7706 | 1.54 h |
+  | Medium | 250k / 5 | 60k | 0.9329 | 67.0% | 0.0175 | 0.7808 | 3.52 h |
+  | Deep | 500k / 5 | 200k | 0.9505 | 66.5% | 0.0122 | 0.8028 | 10.46 h |
+
+  Medium and deep estimates use the measured B0 mean node counts and 14-worker
+  throughput, plus DSC for all 60,247 positions. Real throughput may differ.
+  The fidelity compromise for WP-10 is to carry the cheap B0 configuration as
+  a control, and test it with engine-free, medium and deep arms before any full
+  engine extraction. Each arm uses identical data, legal moves and a shared
+  DSC-only candidate set. This isolates the search-budget comparison and keeps
+  engine candidates out of the engine-free model. MultiPV is part of the recipe
+  being compared. The selected engine recipe will also be tested with the
+  architecture's candidate union at S1. The pilot protocol is committed in
+  `configs/v4/pilot_engine_budget_v1.json`. A deep full extraction can span
+  multiple eligible windows if the measured Top-1 benefit warrants it.
+  `configs/v4/engine_budget.json` records the B0 control. The DSC precision is
+  provisional pending the 10,000-position E2 test. No independent split was
+  scored. The next checkpoint deadline is Dec 3 at 07:15 Central.
 
 ### WP-00 code map
 
