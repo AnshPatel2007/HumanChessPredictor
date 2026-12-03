@@ -25,10 +25,13 @@ def main():
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--extended", action="store_true")
     parser.add_argument("--determinism-check", action="store_true")
+    parser.add_argument("--policies-only", action="store_true", help="Cache the budget-independent DSC stage of S1")
     parser.add_argument("--n", type=int, default=1000)
     args = parser.parse_args()
     if args.n < 1:
         parser.error("--n must be positive")
+    if args.policies_only and (args.plan != "S1" or args.determinism_check):
+        parser.error("--policies-only is for the open S1 policy workload")
 
     with RunRecord(Path(__file__), vars(args)) as run:
         try:

@@ -2,8 +2,28 @@ import numpy as np
 import torch
 
 from cp4.common.hashing import sha256_file
+from cp4.common.io import atomic_write_json
 from cp4.features.assemble import open_tensors
 from cp4.features.extract import configuration
+
+
+def prefix_norm(directory, count):
+    train = directory / "POP-TRAIN"
+    arrays, _ = open_tensors(train)
+    if not 1 <= count <= len(arrays["X"]):
+        raise ValueError("Learning curve prefix is outside POP-TRAIN")
+    stats = {}
+    for key in ("X", "Cx", "U"):
+        selected = arrays[key][:count]
+        if key == "X":
+            selected = selected[arrays["mask"][:count].astype(bool)]
+        values = np.asarray(selected, dtype=np.float32)
+        mean, std = values.mean(axis=0), values.std(axis=0)
+        stats[key] = {"mean": mean.tolist(), "std": np.where(std > 1e-6, std, 1).tolist()}
+    path = directory / f"norm_stats_S1_{count}.json"
+    atomic_write_json(path, {"fit_group": "POP-TRAIN", "fit_positions": count,
+                             "input": sha256_file(train / "complete.json"), "stats": stats})
+    return path
 
 
 class TensorDataset:

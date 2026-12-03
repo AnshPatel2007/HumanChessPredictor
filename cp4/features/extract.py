@@ -1,6 +1,7 @@
 import json
 from functools import lru_cache
 from importlib.metadata import version
+import subprocess
 from time import monotonic
 
 from cp4.common.hashing import sha256_file, sha256_obj
@@ -18,6 +19,8 @@ ENGINE_CONFIG = CONFIGS / "engine_budget.json"
 DSC_CONFIG = CONFIGS / "dsc.json"
 S1_CONFIG = CONFIGS / "engine_s1.json"
 PILOT = sampling.PILOT
+PRIOR_POLICY_GROUPS = {"POP-TRAIN": ("pilot_train",), "POP-VAL": ("E1_in_POP-VAL", "E2_POP-VAL"),
+                       "POSTWIN-DEV": ("E1_post_POSTWIN-DEV",), "TGT-VAL": ("pilot_transfer", "E2_TGT-VAL")}
 
 
 def configuration(path):
@@ -71,9 +74,27 @@ def _update_status(progress, count, total, snapshots, **fields):
                    eta_s=(total - count) / rate if rate else None, **fields)
 
 
-def _materialize_shards(records, out, spec, schema, compute, check, progress, run, *, resume, chunk=CHUNK):
+def _prefix_checkpoint(path, inputs):
+    marker = path.with_suffix(".done")
+    if marker.is_file() and configuration(marker)["input"] == inputs:
+        return read_rows(path, inputs)
+    return None
+
+
+def _materialize_shards(records, out, spec, schema, compute, check, progress, run, *, resume, chunk=CHUNK,
+                        reuse_groups=()):
     rows = []
     config_path = out / "config.json"
+    sources = [out.parent.with_name(group) / out.name for group in reuse_groups]
+    if out.parent.name.endswith("_extended"):
+        sources.insert(0, out.parent.with_name(out.parent.name.removesuffix("_extended")) / out.name)
+
+    def shared_rows(relative, key):
+        for source in sources:
+            found = _prefix_checkpoint(source / relative, key)
+            if found is not None:
+                return found
+        return None
     with exclusive_file_lock(out / "write.lock"):
         if config_path.exists():
             if configuration(config_path) != spec:
@@ -94,6 +115,15 @@ def _materialize_shards(records, out, spec, schema, compute, check, progress, ru
                 snapshots = [(monotonic(), len(rows))]
                 _update_status(progress, len(rows), len(records), snapshots)
                 continue
+            shared = shared_rows(path.name, key)
+            if shared is not None:
+                commit = write_rows(path, shared, schema, key)
+                run.artifact(path, digest=commit["sha256"])
+                rows.extend(shared)
+                snapshots = [(monotonic(), len(rows))]
+                _update_status(progress, len(rows), len(records), snapshots)
+                run.log(f"{out.parent.name} shard {index}: reused {len(shared):,} verified policy or feature positions")
+                continue
             tic = monotonic()
             cached, before = 0, len(rows)
             for substart in range(0, len(shard), chunk):
@@ -106,7 +136,12 @@ def _materialize_shards(records, out, spec, schema, compute, check, progress, ru
                     cached += len(results)
                     snapshots = [(monotonic(), len(rows) + len(results))]
                 else:
-                    results = list(compute(batch, start + substart))
+                    results = shared_rows(part.relative_to(out), inputs)
+                    if results is None:
+                        results = list(compute(batch, start + substart))
+                    else:
+                        cached += len(results)
+                        snapshots = [(monotonic(), len(rows) + len(results))]
                     if [row["pos_id"] for row in results] != [row["pos_id"] for row in batch]:
                         raise ValueError("Feature batch does not match the frozen position order")
                     write_rows(part, results, schema, inputs)
@@ -132,7 +167,7 @@ def policies(records, group, spec, model, window, progress, run, *, resume=True,
         return output
 
     return _materialize_shards(records, out, spec, POLICY_SCHEMA, compute, window.check, progress, run,
-                               resume=resume, chunk=SHARD)
+                               resume=resume, chunk=SHARD, reuse_groups=PRIOR_POLICY_GROUPS.get(group, ()))
 
 
 def analyze(records, prior, group, spec, settings, pool, window, progress, run, *, resume=True, block=1):
@@ -170,8 +205,12 @@ def accuracy_checks(records, rows):
 
 def selected_recipe():
     recipe = configuration(S1_CONFIG)
-    if not recipe.get("pilot_report_sha256"):
-        raise ValueError("S1 engine budget must record the completed pilot decision")
+    committed = subprocess.run(["git", "show", "HEAD:configs/v4/engine_s1.json"], cwd=ROOT,
+                               check=False, capture_output=True, text=True, encoding="utf-8")
+    report = (ROOT / recipe["pilot_report"]).resolve()
+    if (committed.returncode != 0 or json.loads(committed.stdout) != recipe
+            or not report.is_relative_to(DATA / "reports") or sha256_file(report) != recipe["pilot_report_sha256"]):
+        raise ValueError("S1 engine budget and measured pilot decision must match the committed recipe")
     return recipe["recipe"]
 
 
@@ -188,9 +227,11 @@ def run_plan(args, window, run):
         arms = {name: arms[name] for name in (args.arms or arms.keys())}
         mode = "shared_dsc_only"
     else:
-        run.artifact(S1_CONFIG, input=True)
         selected = {name: sampling.s1_indices(samples, name, args.block) for name in ([args.split] if args.split else sampling.S1)}
-        arms = {"s1": selected_recipe()}
+        arms = {}
+        if not args.policies_only:
+            run.artifact(S1_CONFIG, input=True)
+            arms = {"s1": selected_recipe()}
         mode = "engine_union"
     if args.determinism_check:
         group = args.split or ("pilot_tune" if args.plan == "pilot" else "POP-VAL")
@@ -215,6 +256,13 @@ def run_plan(args, window, run):
                            positions_per_s=None, eta_s=None)
             priors[name] = policies(rows, name + suffix, policy, model, window, progress, run,
                                     resume=args.resume, block=args.block)
+        if args.policies_only:
+            result = run.path / "policies_summary.json"
+            atomic_write_json(result, {"positions": {name: len(rows) for name, rows in groups.items()},
+                                       "policy_sha256": sha256_obj(policy)})
+            run.artifact(result)
+            progress.write(force=True, state="complete", eta_s=0, positions_per_s=None)
+            return
         model.cache_clear()
         import torch
 

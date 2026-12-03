@@ -16,7 +16,7 @@ from cp4.eval.compare import write_predictions
 from cp4.features import assemble, extract, schema
 from cp4.features.runtime import ComputeWindow, Progress
 from cp4.train import loop
-from cp4.train.data import TensorDataset
+from cp4.train.data import TensorDataset, prefix_norm
 
 
 PILOT_MODELS = DATA / "models/pilot_engine_budget_v1"
@@ -69,7 +69,8 @@ def train_pilot(args, window, progress, run):
 def train_s1(args, window, progress, run):
     spec = assemble.settings_for()
     train_dir = assemble.locate_tensors(spec, args.variant, "POP-TRAIN")
-    norm = train_dir.parent / "norm_stats_S1.json"
+    norm = (prefix_norm(train_dir.parent, args.count) if args.count else
+            train_dir.parent / "norm_stats_S1.json")
     train = TensorDataset(train_dir, norm, args.device)
     val = TensorDataset(train_dir.parent / args.val, norm, args.device)
     settings = loop.Settings(args.family, args.seed, args.variant, count=args.count)

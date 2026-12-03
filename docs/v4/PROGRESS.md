@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 23:02 CST)
+Current state (updated 2026-12-02 23:12 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -20,8 +20,9 @@ Current state (updated 2026-12-02 23:02 CST)
   WP-09 is complete. G-B0 compute feasibility passed. No search recipe met
   all three reference-fidelity thresholds. WP-10 starts with a paired pilot
   to measure human prediction across four engine budgets. The open sampling
-  manifest is frozen. E2 selected FP32. Pilot extraction is running and the
-  engine-free tensors are verified. The Game 8 runbook and v3
+  manifest is frozen. WP-11 selected FP32 and retained the post-window seal.
+  Pilot extraction is running. The engine-free tensors and three trained pilot
+  seeds are verified. The Game 8 runbook and v3
   pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
   `backups/v3_2026-12-02/`.
@@ -76,8 +77,8 @@ Work-package checklist
 │ 10  │ extraction (S1, then       │ 08, 09     │ TEST-A ☐ TEST-B │             │
 │     │ blocks)                    │            │  ☐ B3 ☐ B4 ☐ B5 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 11  │ E2 precision, E1           │ 08, 10     │ ☐               │             │
-│     │ memorisation               │            │                 │             │
+│ 11  │ E2 precision, E1           │ 08, 10     │ Done            │ FP32        │
+│     │ memorisation               │            │                 │ Seal kept   │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 12  │ Tensor assembly,           │ 10         │ ☐               │             │
 │     │ repertoire                 │            │                 │             │
@@ -491,6 +492,24 @@ Results log (append-only)
   The dashboard serves only on `127.0.0.1:8766`. It reads status files and
   polls host counters at most once per 15 seconds, with no trainer dependency.
   The local page and status route were exercised. A write request was rejected.
+
+- 2026-12-02 23:12 CST [2026-12-03 05:12 UTC], WP-11 complete. E1 aligned
+  10,000 POP-VAL, 10,000 2025-H2 and 7,213 POSTWIN-DEV classical positions by
+  mover Elo and ply to the post-window population. Top-1 was 62.12%, 63.73%
+  and 61.93%, respectively. The pooled in-window gap was +0.95 pp (95% event
+  bootstrap CI −0.48 to +2.15 pp). This falls short of the pre-registered
+  trigger. POSTWIN-RESERVE remains sealed and the normal training weights
+  apply. `E1_dsc_window_20261203T050210_451848Z.json` hashes to
+  `659102d49ea4143ec1a2397b49f846a294357f843da795b687e49bed5f1121a3`.
+
+  WP-13 produced three engine-free population pilot models and wrote their
+  fixed predictions for both development comparisons. The matched-budget
+  report awaits the engine arms. The full CP4 suite passed 56 tests. Browser
+  verification showed checkpointed position counts, epoch metrics and the
+  next stop deadline with no console errors. S1's 60,240 DSC policies can
+  be cached independently of the engine choice. The running extraction
+  reuses E1, E2 and pilot shards only where their verified configuration
+  and ordered position identities match.
 
 ### WP-00 code map
 
