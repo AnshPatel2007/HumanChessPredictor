@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-02 23:53 CST)
+Current state (updated 2026-12-03 00:22 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -596,6 +596,23 @@ Results log (append-only)
   uncertainty. The deep arm began at 23:48 CST and is running at about
   two positions per second on the initial training shard. The S1 budget
   decision remains pending until the planned deep comparison.
+
+- 2026-12-03 00:22 CST [06:22 UTC], deep completed the 4,000-position
+  training group with 99.825% candidate coverage and zero failures. The
+  four 1,000-position shards took between 8.17 and 8.33 minutes each.
+  Tuning, population comparison and target transfer extraction remain in
+  progress. The largest completed unit can resume from its verified hash,
+  and each unfinished shard retains its verified 100-position parts.
+
+  FIDE confirms Game 7 was drawn and Sindarov leads 4.5–2.5. Game 8 is on
+  Dec 3 at 08:00 CST. The compute guard reports its 07:15 CST stop deadline.
+  [FIDE Game 7 report](https://www.fide.com/?aid=4501047&cat=0&option=com_fidetitles&per=12&view=appsdt)
+  [FIDE Game 8](https://worldchampionship.fide.com/game8)
+
+  The localhost dashboard server used a 14.1 MiB working set and about
+  1.1 CPU-seconds over a 71-second sample with the page open during deep
+  extraction. The server reports held metrics from the completed training
+  arms while the deep feature worker continues publishing checkpoints.
 
 ### WP-00 code map
 
