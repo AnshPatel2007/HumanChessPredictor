@@ -1,0 +1,53 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.45 system-ui, sans-serif;
+  color: #edeee9;
+  background: #111918;
+  --muted: #a9bab5;
+  --line: #354944;
+  --panel: #182523;
+  --accent: #98dfbe;
+}
+* { box-sizing: border-box; }
+main { width: min(1100px, calc(100% - 40px)); margin: 44px auto; }
+.masthead, .heading, .connection, #runs li { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.masthead { margin-bottom: 25px; }
+h1, h2, p, dl { margin: 0; }
+h1 { font-size: clamp(1.8rem, 5vw, 2.8rem); line-height: 1.15; letter-spacing: -.045em; }
+h2 { font-size: 1.12rem; font-weight: 650; }
+.product { color: var(--accent); margin-bottom: 5px; font-weight: 650; }
+.connection { gap: 8px; color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.dot { background: #d2ac71; border-radius: 50%; width: 8px; height: 8px; }
+.dot.ready { background: var(--accent); }
+.window { border-left: 3px solid #80be9f; padding: 8px 12px; margin-bottom: 18px; font-size: .92rem; color: var(--muted); }
+.window.closed { border-color: #ffbd81; color: #ffbd81; }
+.panel { border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 22px; margin-bottom: 14px; }
+.current { padding: 25px; }
+.panel p, small, .panel dt { color: var(--muted); }
+.state { text-transform: capitalize; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--accent); font-size: .83rem; }
+progress { width: 100%; height: 8px; appearance: none; display: block; margin: 22px 0; border: 0; }
+progress::-webkit-progress-bar { background: #324944; border-radius: 4px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
+progress::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
+.stats, .columns { display: grid; gap: 14px; }
+.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats div { padding-left: 14px; border-left: 1px solid var(--line); }
+.stats div:first-child { padding-left: 0; border: 0; }
+dt { font-size: .83rem; }
+dd { margin: 2px 0 0; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.columns { grid-template-columns: 1fr 1fr; }
+.metrics, .hardware { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+.hardware meter { width: 90%; height: 8px; }
+.hardware meter::-webkit-meter-optimum-value { background: #84cfad; }
+#training-empty, #gpu-name { margin-top: 7px; font-size: .88rem; }
+#runs { margin: 7px 0 0; padding: 0; list-style: none; }
+#runs li { border-top: 1px solid var(--line); padding: 8px 0; font-size: .89rem; }
+.panel .error { margin-top: 12px; color: #ffbd81; overflow-wrap: anywhere; }
+@media (max-width: 670px) {
+  main { width: calc(100% - 26px); margin: 22px auto; }
+  .columns { display: block; }
+  .panel, .current { padding: 16px; }
+  .stats { gap: 8px; }
+  .stats div { padding-left: 8px; }
+  dd { font-size: 1rem; }
+}

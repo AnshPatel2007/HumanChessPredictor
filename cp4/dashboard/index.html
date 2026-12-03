@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChessPredictor v4 · Training</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="masthead">
+        <div><p class="product">ChessPredictor v4</p><h1>Training dashboard</h1></div>
+        <div class="connection"><span id="indicator" class="dot"></span><span id="connection">Connecting</span></div>
+      </header>
+      <aside id="window" class="window" aria-label="Compute window"></aside>
+      <section class="panel current" aria-labelledby="stage">
+        <div class="heading"><div><h2 id="stage">Waiting for a run</h2><p id="dataset"></p></div><span id="state" class="state">Idle</span></div>
+        <progress id="progress" max="1" value="0" aria-label="Positions processed"></progress>
+        <dl class="stats">
+          <div><dt>Positions processed</dt><dd id="positions">—</dd><small id="checkpoint"></small></div>
+          <div><dt>Processing speed</dt><dd id="speed">—</dd><small>positions / second</small></div>
+          <div><dt>Estimated remaining</dt><dd id="eta">—</dd><small id="elapsed"></small></div>
+        </dl>
+        <p id="error" class="error" hidden></p>
+      </section>
+      <div class="columns">
+        <section class="panel" aria-labelledby="training">
+          <h2 id="training">Model metrics</h2>
+          <p id="training-empty">Metrics appear after the first validation epoch.</p>
+          <dl class="metrics" id="metrics"></dl>
+        </section>
+        <section class="panel" aria-labelledby="hardware">
+          <h2 id="hardware">Hardware utilization</h2>
+          <p id="gpu-name"></p>
+          <dl class="hardware" id="hardware-stats"></dl>
+        </section>
+      </div>
+      <section class="panel" aria-labelledby="history">
+        <h2 id="history">Recent stages</h2>
+        <ul id="runs"></ul>
+      </section>
+    </main>
+  </body>
+</html>
