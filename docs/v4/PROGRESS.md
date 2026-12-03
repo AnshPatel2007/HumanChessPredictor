@@ -6,26 +6,26 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-03 01:02 CST)
+Current state (overnight review 2026-12-03 07:30 CST)
 
-- v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
-  verified pre-game score, a Windows awake request and a separate receipt journal.
-  Windows reports a zero AC sleep timeout. The isolated startup probe has stopped.
+- v3: Game 8 preflight passed. The committed `v3-live-0A` freeze, release
+  code, model and engine assets, runtime versions, score and freeze ledger
+  verified. Windows reports a zero AC sleep timeout. The production watcher
+  was idle at the review snapshot.
 - Match: Game 7 was drawn. Sindarov leads 4.5–2.5 before Game 8. The source PGN
   and the standings are verified and recorded in `configs/v4/match_state.json`.
 - Next game: G8, Thu Dec 3, 08:00 CST (14:00 UTC), round ID K9grUNXr. Confirmed
   against the FIDE schedule and Lichess Game 8 board.
-- v4: WP-00 through WP-03 and WP-05 through WP-08 complete. G0 passed.
-  The split manifest has been committed, and no sealed outcomes were accessed.
-  WP-09 is complete. G-B0 compute feasibility passed. No search recipe met
-  all three reference-fidelity thresholds. WP-10 starts with a paired pilot
-  to measure human prediction across four engine budgets. The open sampling
-  manifest is frozen. WP-11 selected FP32 and retained the post-window seal.
-  The final deep target transfer group is extracting. All four pilot arms
-  have three fitted checkpoints. The Game 8 runbook and v3
-  pipeline freeze are verified. The original v3 source is tagged
-  `v3-live-pre0A`. The rollback copy and its verification report are in
-  `backups/v3_2026-12-02/`.
+- v4: The overnight campaign completed at 05:43 CST and G1 passed. S1 used
+  20,000 unique training positions and 60,240 extracted positions across all
+  splits. The full MLP led the S1 family comparison. Its three-seed mean was
+  67.39% on POP-VAL and 67.54% on TGT-DEV-C. These are inspected results.
+  G-B0 compute feasibility passed and engine-reference fidelity failed.
+  E2 selected FP32 and E1 retained the reserve seal. The archived S1 search
+  budget is cheap, with a numerical tie-break defect identified in review.
+  Resume at the WP-15 budget decision replay and G2 check before the next
+  30,000 POP-TRAIN positions. Block 2 has no checkpoints. Heavy admission is
+  closed. All sealed split outcomes remain unused.
 - Research verification:
   - Matilda's versions are reconciled (RESEARCH §3).
   - HumanFish has no URL (RESEARCH §8).
@@ -73,20 +73,20 @@ Work-package checklist
 │ 09  │ B0 benchmark, chosen       │ 05 (08     │ Done            │ G-B0 pass   │
 │     │ configs                    │ optional)  │                 │ Fidelity low│
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│     │ Sampling & feature         │            │ ☐ S1 ☐ B2 ☐     │             │
+│     │ Sampling & feature         │            │ ☑ S1 ☐ B2 ☐     │ 60,240      │
 │ 10  │ extraction (S1, then       │ 08, 09     │ TEST-A ☐ TEST-B │             │
 │     │ blocks)                    │            │  ☐ B3 ☐ B4 ☐ B5 │             │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 11  │ E2 precision, E1           │ 08, 10     │ Done            │ FP32        │
 │     │ memorisation               │            │                 │ Seal kept   │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 12  │ Tensor assembly,           │ 10         │ ☐               │             │
-│     │ repertoire                 │            │                 │             │
+│ 12  │ Tensor assembly,           │ 10         │ S1 done         │ Verified    │
+│     │ repertoire                 │            │                 │ open splits │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 13  │ Models, training,          │ 12         │ ☐               │             │
-│     │ evaluation code            │            │                 │             │
+│ 13  │ Models, training,          │ 12         │ S1 done         │ 51 models   │
+│     │ evaluation code            │            │                 │ SET caveat  │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
-│ 14  │ S1 experiments → G1        │ 13, 06, 11 │ ☐               │             │
+│ 14  │ S1 experiments → G1        │ 13, 06, 11 │ G1 done         │ G1 pass     │
 ├─────┼────────────────────────────┼────────────┼─────────────────┼─────────────┤
 │ 15  │ Scaling, HP search,        │ G1         │ ☐               │             │
 │     │ E3/E5/E6b/E7               │            │                 │             │
@@ -119,7 +119,7 @@ Gates
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
 │ G-B0 feasibility          │ Dec 3 07:15   │ Pass   │ Pilot    │ B0 report      │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
-│ G1 small-scale signal     │ Dec 4 07:15   │ ☐      │          │                │
+│ G1 small-scale signal     │ Dec 4 07:15   │ Pass   │ WP-15    │ S1 report      │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
 │ G2 scaling (per block)    │ rolling       │ ☐      │          │                │
 ├───────────────────────────┼───────────────┼────────┼──────────┼────────────────┤
@@ -651,6 +651,127 @@ Results log (append-only)
   `431e8b8d162179d834a72c9a4b63bd86ec495319de1f1853a2a3b4ab556d853a`.
   The deep target transfer group is still extracting. The final primary
   report and the budget selection will use the preregistered sequence.
+
+- 2026-12-03 07:30 CST [13:30 UTC], one-time overnight review. The guarded
+  campaign exited `ok` at 05:43:09 CST, before the 07:15 cutoff. The last
+  displayed run, `settf-full-s2-1cb5b9d1155db5`, was SET seed 2 on the 10k
+  learning-curve prefix. It stopped by six-epoch patience after completing
+  epoch 17 at 05:42:55 CST. Epoch 11 was selected with 66.78% POP-VAL Top-1
+  and 0.96301 calibrated LL, within 0.005 of the epoch-10 minimum of
+  0.96163. Epoch 17 had 65.28% Top-1, 0.99460 calibrated LL and 0.81932
+  training LL. Its 170,000/400,000 counter represents 17 passes over
+  10,000 distinct positions against a 40-epoch cap.
+
+  Pilot extraction covered the same positions per arm within each phase.
+  The primary run used 4,000 training and 3,000 comparison positions. The
+  extension used 8,000 nested training and 8,450 comparison positions.
+  Each had 1,500 tuning and 2,791 target transfer positions. The engine-free
+  stage after the shared DSC pass took about 3.1 s and 2.3 s respectively.
+  Cheap, medium and deep took 24.5, 36.5 and 90.4 min in the primary run,
+  then 16.6, 28.6 and 73.2 min in the extension with verified prefix reuse.
+  The extended phase added 9,450 positions per arm. All engine arms had zero
+  extraction failures. Both reports include shared candidate and legal-prior
+  checks, hashes for the seed checkpoints and predictions, and paired CIs.
+
+  | Extended pilot | POP-VAL Top-1 / Top-3 / Top-5 | POP-VAL LL | TGT-VAL Top-1 / Top-3 / Top-5 | TGT-VAL LL |
+  | --- | --- | ---: | --- | ---: |
+  | Engine-free | 62.93 / 88.73 / 95.59% | 1.0632 | 61.82 / 89.51 / 95.59% | 1.0537 |
+  | Cheap | 67.02 / 91.17 / 96.72% | 0.9435 | 68.88 / 92.68 / 97.09% | 0.8748 |
+  | Medium | 67.25 / 91.25 / 96.78% | 0.9419 | 68.94 / 93.07 / 97.22% | 0.8713 |
+  | Deep | 67.23 / 91.41 / 96.84% | 0.9391 | 68.30 / 92.97 / 97.32% | 0.8734 |
+
+  Cheap versus engine-free cleared the extended pilot's accuracy and
+  calibration criteria, with +4.08 pp in population Top-1 and +7.06 pp on
+  target transfer (game CI +5.71 to +8.49 pp). Medium and deep versus cheap
+  missed the primary Top-1 criterion. Population contrasts were +0.23 pp
+  (CI −0.37 to +0.87) and +0.21 pp (CI −0.38 to +0.78). Deep's target
+  point estimate was −0.57 pp (game CI −1.39 to +0.22). Commit `ea6b8a4`
+  archived cheap at root 50k nodes, MultiPV 1, 30k nodes per candidate and
+  depth-6 shallow MultiPV 5, with 14 single-thread workers. The S1 candidate
+  union uses DSC top-12, a 1% DSC inclusion threshold and a 24-candidate
+  maximum.
+
+  **Decision defect.** The extended T2 fallback applied a strict sign check
+  to the target event-cluster CI. Deep versus cheap had a stored upper
+  bound of `−1.606124373582428e−18`. Repeating only the stored bootstrap
+  arithmetic with integer hit-count differences and the same 10,000 draws
+  gives exactly 0.0. The artifact made the code veto deep. With exact zero,
+  deep would qualify under the preset LL tie-break (−0.00447 LL, with Top-1
+  inside its equivalence margin). Medium's −0.00163 LL improvement was
+  below the 0.003 tie-break threshold. The target Top-1 point estimate
+  still favors cheap over deep. Preserve the historical pilot decision
+  and cheap S1 run, and correct and replay the budget decision before further
+  extraction. The primary and extended report hashes are
+  `990997e17c0e2b1abf57c154576210457b2daec5960a6abaf82461cb3f0f0023` and
+  `6c16749cc570b89ce0871169a09d25e00757cb5417ca3ee4e93f1ddf53beaf2e`.
+
+  WP-10 S1 passed the 1,000-position independent determinism check, hash
+  `78908efb8cacadda5435ff1b8676fd343f57d2d3228e48baa721eca49e806ae3`,
+  and extracted 60,240 positions with zero failures in 1 h 48 min. Coverage
+  was 99.76% on POP-VAL and 99.79% on TGT-DEV-C. WP-12 assembled the verified
+  S1 tensors and repertoire. WP-13 population fitting and evaluation and
+  WP-14's measured S1 grid and G1 report completed. The narrower S1 error
+  report includes category metrics, rank counts and the switch oracle.
+  The remaining auxiliary oracles and full lever ranking remain open, as
+  does the v4 prospective freeze in WP-16. PyTorch warned that CUDA SET
+  attention backward can be nondeterministic. The exact-resume test used
+  CPU, and the feature determinism claim concerns the extraction pipeline.
+
+  All models used seeds 0, 1 and 2. S1 completed 51 fits and 949 epochs
+  over nested prefixes of the 20,000 unique training positions. The 24 MLP
+  pilot fits added 231 epochs on overlapping prefixes. S1 used LIN (62
+  epochs), MLP (484) and SET (403). For the 20k full-feature families,
+  completed epochs / selected epochs by seed were LIN `16,28,18 / 10,22,12`,
+  MLP `16,16,18 / 10,10,12` and SET `16,14,14 / 10,8,8`. The S1 MLP winner
+  seed IDs are `mlp-full-s0-738c7ca2fe69f0`, `mlp-full-s1-c157e3a0144843`
+  and `mlp-full-s2-3e167ac8d43bda`. Their weight and result hashes are in the
+  S1 report `S1_20261203T112800_026333Z.json`, SHA-256
+  `8baf111bbbaa63d5950144bacc103735d13159c78807adceaaabf18eb8537d1a`.
+
+  G1 passed against DSC on paired positions. POP-VAL MLP was 67.39% versus
+  62.11%, +5.28 pp (95% event CI +4.66 to +6.00), with calibrated LL 0.9404
+  versus 1.0829 and ECE 1.49%. TGT-DEV-C MLP was 67.54% versus 61.24%,
+  +6.30 pp (95% game CI +4.81 to +7.80). On those same 5,176 positions it
+  gained +3.50 pp over V1-CACHED (64.05%) and +2.72 pp over V1-DET (64.82%).
+  POP-VAL gained +2.61 pp over V1-SHARED (64.78%) across the same 10,000.
+  On the 444 WCC G1–6 positions shared with both V1 archives, MLP was 67.04%,
+  DSC 59.91%, V1-CACHED 62.39% and V1-DET 62.16%. Across all 540 WCC G1–7
+  positions, MLP was 66.23% and DSC 58.33%. These are inspected or retrospective
+  results. The access ledger has only its manifest registration. G2 has no
+  recorded decision. G3 through G7 have not run.
+
+  Storage was 4.18 GB under `data/v4`, including 2.39 GB for models and
+  checkpoints, 1.20 GB for tensors and 0.29 GB for features. The rollback
+  backup uses 8.16 GB. C: had 168.81 GB free. At the observed S1 POP-TRAIN
+  rate of 9.28 positions/s, the incremental cheap engine passes are about
+  54 min to 50k, 1 h 30 min to 100k, 4 h 29 min to 250k and 7 h 29 min to
+  500k. Add 2, 3, 8 and 14 min for DSC respectively. One three-seed MLP or
+  SET fit adds an estimated 3–6, 5–11, 13–28 or 27–56 min at those total
+  sizes, at the 40-epoch cap. These estimates reuse S1 evaluation caches.
+  Another 10k POP-VAL positions adds roughly 19 min where required. Extra
+  budget comparisons and hyperparameter runs are separate.
+
+  **Resume point.** WP-15 starts with the saved-results budget replay and
+  formal G2 admission. The 10k-to-20k last doubling was +0.16 pp for MLP
+  and +0.52 pp for SET. The approved curve form projects about +0.05 pp and
+  +0.57 pp respectively for 50k. SET clears the signal side of G2. Before
+  spending the next block, verify the corrected engine choice and the
+  available compute window. The next dataset is POP-TRAIN block 2, adding
+  30,000 positions to the verified 20,000. No epoch or feature shard is
+  partially in flight. Keep the reviewed artifacts and the recorded
+  `0ed6c5798f100a29e60b97e5c1fdff75f94e9f9bf0fbec68b9a2d91356d3f96f`
+  S1 configuration as the comparison reference. Heavy work awaits owner
+  authorization and the end of the game-day blackout. Future execution uses
+  checkpointed local sequencing that saves results and exits at a decision,
+  failure, completion or cutoff. Verify launch once and return control.
+
+  Game 8 V3 preflight matched all 18 frozen source files, nine assets and
+  six runtime versions. The Git blob and chained freeze record match
+  `d7244d1a83dba155a9ae3e64660275d2bb1d5a6f`, committed Dec 2 at 17:53 CST.
+  The schedule digest, Game 7 PGN hash, 2.5–4.5 pre-game score and AC sleep
+  timeout verified. The only Python job in the 07:26 snapshot was the
+  localhost dashboard. No prediction engine was launched by this review.
+  [FIDE Game 8](https://worldchampionship.fide.com/game8)
 
 ### WP-00 code map
 
