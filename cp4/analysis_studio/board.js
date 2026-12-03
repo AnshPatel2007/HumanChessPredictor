@@ -2,7 +2,7 @@ const FILES = "abcdefgh";
 const GLYPHS = {k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
 const PIECES = {k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn"};
 
-export const COLORS = {rose: "#ed86be", gold: "#eebc68", cyan: "#62cbf1", lilac: "#ae9cf8"};
+export const COLORS = {rose: "#ed86be", gold: "#eebc68", cyan: "#62cbf1", green: "#a9d574", lilac: "#ae9cf8"};
 
 export function pieceName(code) {
   return `${code === code.toUpperCase() ? "White" : "Black"} ${PIECES[code.toLowerCase()]}`;
@@ -34,6 +34,7 @@ export class Board {
     this.canvas = canvas;
     this.handlers = handlers;
     this.buttons = new Map();
+    this.painted = new Map();
     this.selected = null;
     this.preview = null;
     this.gesture = null;
@@ -42,7 +43,13 @@ export class Board {
     grid.addEventListener("pointerdown", (event) => this.down(event));
     grid.addEventListener("pointermove", (event) => this.drag(event));
     grid.addEventListener("pointerup", (event) => this.up(event));
-    grid.addEventListener("pointercancel", () => this.cancel());
+    const endGesture = (event) => {
+      if (event.pointerId !== this.gesture?.id) return;
+      this.cancel();
+      this.paintSquares();
+    };
+    grid.addEventListener("pointercancel", endGesture);
+    grid.addEventListener("lostpointercapture", endGesture);
     grid.addEventListener("contextmenu", (event) => event.preventDefault());
     grid.addEventListener("focusin", (event) => {
       const square = event.target.closest(".square")?.dataset.square;
@@ -58,8 +65,9 @@ export class Board {
       if (!delta) return;
       event.preventDefault();
       event.stopPropagation();
-      const ordered = this.squares();
-      const next = ordered[ordered.indexOf(this.focused) + delta];
+      const index = this.order.indexOf(this.focused);
+      if ((delta === -1 && index % 8 === 0) || (delta === 1 && index % 8 === 7)) return;
+      const next = this.order[index + delta];
       if (next) this.buttons.get(next).focus();
     });
     grid.addEventListener("click", (event) => {
@@ -84,28 +92,34 @@ export class Board {
       this.selected = null;
       this.preview = null;
       this.cancel();
+      this.pieces = piecesOf(state.node.fen);
     }
     const reorient = !this.state || this.state.flip !== state.flip;
     this.state = state;
-    this.pieces = piecesOf(state.node.fen);
     if (reorient) this.makeSquares();
     this.paintSquares();
   }
 
   makeSquares() {
-    this.buttons.clear();
-    this.grid.replaceChildren(...this.squares().map((square, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "square" + ((Math.floor(index / 8) + index % 8) % 2 ? " dark" : "");
-      button.dataset.square = square;
-      button.tabIndex = square === this.focused ? 0 : -1;
-      this.buttons.set(square, button);
-      return button;
-    }));
+    this.order = this.squares();
+    const focused = this.grid.contains(document.activeElement);
+    if (!this.buttons.size) {
+      this.focused = this.order[0];
+      for (const [index, square] of this.order.entries()) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "square" + ((Math.floor(index / 8) + index % 8) % 2 ? " dark" : "");
+        button.dataset.square = square;
+        button.tabIndex = square === this.focused ? 0 : -1;
+        this.buttons.set(square, button);
+      }
+    }
+    this.grid.append(...this.order.map((square) => this.buttons.get(square)));
+    if (focused) this.buttons.get(this.focused)?.focus({preventScroll: true});
   }
 
   setPreview(move) {
+    if (move === this.preview) return;
     this.preview = move;
     this.paintSquares();
   }
@@ -118,23 +132,33 @@ export class Board {
     const previewFrom = this.preview?.slice(0, 2), previewTo = this.preview?.slice(2, 4);
     const legal = new Set(node.legal.filter((move) => move.slice(0, 2) === this.selected).map((move) => move.slice(2, 4)));
     this.grid.classList.toggle("annotating", this.state.annotating);
-    for (const [index, square] of this.squares().entries()) {
+    for (const [index, square] of this.order.entries()) {
       const button = this.buttons.get(square);
       const piece = this.pieces[square];
+      const ghostCode = square === previewTo && this.pieces[previewFrom];
+      const destination = legal.has(square);
+      const rank = coordinates && index % 8 === 0, file = coordinates && index >= 56;
+      const signature = JSON.stringify([piece, ghostCode, destination, rank, file]);
+      button.classList.toggle("last", square === from || square === to);
+      button.classList.toggle("checked", square === node.check);
+      button.classList.toggle("chosen", square === this.selected);
+      button.classList.toggle("hover-target", square === previewTo);
+      button.classList.toggle("dragged", Boolean(this.gesture?.dragging && this.gesture.square === square && !this.gesture.note));
+      if (signature === this.painted.get(square)) continue;
+      this.painted.set(square, signature);
       const children = [];
       if (piece) children.push(pieceElement(piece));
-      else if (square === previewTo && this.pieces[previewFrom]) {
-        const ghost = pieceElement(this.pieces[previewFrom]);
+      if (!piece && ghostCode) {
+        const ghost = pieceElement(ghostCode);
         ghost.classList.add("ghost");
         children.push(ghost);
       }
-      if (legal.has(square)) {
+      if (destination) {
         const dot = document.createElement("span");
         dot.className = piece ? "legal-dot capture" : "legal-dot";
         children.push(dot);
       }
-      for (const [shown, kind, value] of [[coordinates && index % 8 === 0, "rank", square[1]],
-        [coordinates && index >= 56, "file", square[0]]]) {
+      for (const [shown, kind, value] of [[rank, "rank", square[1]], [file, "file", square[0]]]) {
         if (!shown) continue;
         const label = document.createElement("span");
         label.className = "coord " + kind;
@@ -143,12 +167,7 @@ export class Board {
         children.push(label);
       }
       button.replaceChildren(...children);
-      button.classList.toggle("last", square === from || square === to);
-      button.classList.toggle("checked", square === node.check);
-      button.classList.toggle("chosen", square === this.selected);
-      button.classList.toggle("hover-target", square === previewTo);
-      button.classList.toggle("dragged", Boolean(this.gesture?.dragging && this.gesture.square === square && !this.gesture.note));
-      button.setAttribute("aria-label", [square, piece && pieceName(piece), legal.has(square) && "legal destination"].filter(Boolean).join(", "));
+      button.setAttribute("aria-label", [square, piece && pieceName(piece), destination && "legal destination"].filter(Boolean).join(", "));
     }
     this.draw();
   }
@@ -157,7 +176,7 @@ export class Board {
     const rect = this.grid.getBoundingClientRect();
     const col = Math.floor((x - rect.left) * 8 / rect.width);
     const row = Math.floor((y - rect.top) * 8 / rect.height);
-    return col >= 0 && col < 8 && row >= 0 && row < 8 ? this.squares()[row * 8 + col] : null;
+    return col >= 0 && col < 8 && row >= 0 && row < 8 ? this.order[row * 8 + col] : null;
   }
 
   down(event) {
@@ -209,8 +228,10 @@ export class Board {
   }
 
   cancel() {
+    const id = this.gesture?.id;
     this.floating?.remove();
     this.floating = this.gesture = null;
+    if (id != null && this.grid.hasPointerCapture(id)) this.grid.releasePointerCapture(id);
   }
 
   choose(square) {
@@ -230,25 +251,29 @@ export class Board {
     const size = this.canvas.clientWidth;
     if (!size) return;
     const ratio = Math.min(2, devicePixelRatio || 1);
+    const {model, engine, layers, notes, color, flip} = this.state;
+    const gestureNote = layers.notes && this.gesture?.note && this.gesture.current ? this.gesture.square + this.gesture.current : null;
+    const key = JSON.stringify([size, ratio, flip, model, engine, layers, notes, color, this.preview, gestureNote]);
+    if (this.drawn === key) return;
+    this.drawn = key;
     if (this.canvas.width !== Math.round(size * ratio)) this.canvas.width = this.canvas.height = Math.round(size * ratio);
     const ctx = this.canvas.getContext("2d");
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, size, size);
-    const {model, engine, layers, notes, color} = this.state;
     const overlapping = layers.model && layers.engine && model?.slice(0, 4) === engine?.slice(0, 4);
     if (layers.model && model) this.arrow(ctx, size, model, "#42d7b4", overlapping ? -.12 : 0, false, .86);
     if (layers.engine && engine) this.arrow(ctx, size, engine, "#b59af1", overlapping ? .14 : 0, true, .94);
     if (this.preview) this.arrow(ctx, size, this.preview, "#58c8ee", 0, false, .73);
     if (layers.notes) {
       for (const note of notes) this.arrow(ctx, size, note.from + note.to, COLORS[note.color], 0, false, .9);
-      if (this.gesture?.note && this.gesture.current) this.arrow(ctx, size, this.gesture.square + this.gesture.current, COLORS[color], 0, false, .62);
+      if (gestureNote) this.arrow(ctx, size, gestureNote, COLORS[color], 0, false, .62);
     }
   }
 
   arrow(ctx, size, move, color, offset, dashed, opacity) {
-    const ordered = this.squares(), step = size / 8;
+    const step = size / 8;
     const point = (square) => {
-      const i = ordered.indexOf(square);
+      const i = this.order.indexOf(square);
       return i === -1 ? null : [(i % 8 + .5) * step, (Math.floor(i / 8) + .5) * step];
     };
     const from = point(move.slice(0, 2)), to = point(move.slice(2, 4));

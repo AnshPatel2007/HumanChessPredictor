@@ -932,6 +932,27 @@ Analysis Studio
   removal, light theme, and phone width. Windows Task Scheduler
   starts the Studio at logon.
 
+- 2026-12-03. Reproduced both evaluation bars clearing on a Game 8
+  refresh with analysis temporarily absent for the same position. The
+  Studio now retains verified results through incomplete snapshots and
+  disconnects when the round, frozen release, player context, clocks,
+  position and move history agree. A change in those inputs invalidates
+  the relevant results. Sandbox Stockfish evaluations load independently
+  of the human forecast. Both responses are checked against the board
+  and its full move history before rendering.
+- Reworked the workspace around the board and clearly separated the
+  predicted, recommended and played moves. Added recorded clocks,
+  named variations, a saved study picker, PGN arrow and square-mark
+  round trips, and navigation between model–engine disagreements.
+  Browser tests verified both bars stay mounted with no layout jump,
+  delayed forecasts cannot replace the selected position, and native
+  frozen V1 and Stockfish responses match the sandbox display. Tested
+  board interaction, replay, notes, import/export, theme and keyboard
+  navigation at widths from 320 to 1440 pixels. The CPU suite passed 83
+  tests with two CUDA checks skipped. The browser state suite passed
+  four tests. Desktop and phone screenshots are in
+  `data/v4/diagnostics/studio_redesign/`.
+
 - 2026-12-03 14:01 CST. The active WP-15 worker had started before the
   controls shipped. It continued extraction after the operator's saved
   Safe Stop request at 13:42 CST. Verified the active deep-engine

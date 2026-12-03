@@ -9,9 +9,10 @@ import re
 
 import chess
 import chess.pgn
+import chess.svg
 
 from cp4.common import guard
-from cp4.common.hashing import sha256_file
+from cp4.common.hashing import sha256_file, sha256_obj
 from cp4.common.paths import DATA
 from scripts import v4_score_v3_live as scorer
 
@@ -19,6 +20,36 @@ from scripts import v4_score_v3_live as scorer
 PLAYER_NAMES = {"gukesh": "Gukesh D", "sindarov": "Javokhir Sindarov"}
 MAX_NODES = 1_600
 STANDARD_FEN = chess.STARTING_FEN
+PGN_COLORS = {"rose": "red", "gold": "yellow", "cyan": "blue", "green": "green"}
+
+
+def position_key(board):
+    return sha256_obj([board.root().fen(), [move.uci() for move in board.move_stack], board.fen()])
+
+
+def pgn_annotations(node):
+    names = {value: name for name, value in PGN_COLORS.items()}
+    return [{"from": chess.square_name(arrow.tail), "to": chess.square_name(arrow.head), "color": names[arrow.color]}
+            for arrow in node.arrows() if arrow.color in names]
+
+
+def set_pgn_annotations(node, notes):
+    if not isinstance(notes, list):
+        raise ValueError("Invalid position annotations.")
+    arrows = []
+    for mark in notes[:128]:
+        color = PGN_COLORS.get("cyan" if mark["color"] == "lilac" else mark["color"])
+        if color is not None:
+            arrows.append(chess.svg.Arrow(chess.parse_square(mark["from"]), chess.parse_square(mark["to"]), color=color))
+    node.set_arrows(arrows)
+
+
+def import_pgn_notes(record, node):
+    arrows = pgn_annotations(node)
+    if arrows:
+        record["annotations"] = arrows
+        node.set_arrows([])
+    record["comment"] = node.comment
 
 
 def json_file(path):
@@ -50,6 +81,7 @@ def view(board, *, move=None, parent=None, name="0"):
     king = board.king(board.turn) if board.is_check() else None
     outcome = board.outcome(claim_draw=False)
     return {"id": str(name), "parent": parent, "children": [], "fen": board.fen(), "move": move,
+            "position_key": position_key(board),
             "legal": [item.uci() for item in board.legal_moves] if outcome is None else [],
             "turn": "w" if board.turn else "b", "ply": board.ply(), "check": chess.square_name(king) if king is not None else None,
             "result": outcome.result() if outcome else None}
@@ -98,7 +130,7 @@ def import_study(kind, text):
     root = board.fen()
     nodes = {"0": view(board)}
     if game is not None:
-        nodes["0"]["comment"] = game.comment
+        import_pgn_notes(nodes["0"], game)
         pending = [(game, "0", iter(game.variations))]
         while pending:
             branch, parent, variations = pending[-1]
@@ -112,7 +144,8 @@ def import_study(kind, text):
                 raise ValueError("That PGN has too many positions for this workspace.")
             name = str(len(nodes))
             nodes[name] = view(board, move=take_move(board, child.move.uci()), parent=parent, name=name)
-            nodes[name].update(comment=child.comment, starting_comment=child.starting_comment, nags=sorted(child.nags))
+            nodes[name].update(starting_comment=child.starting_comment, nags=sorted(child.nags))
+            import_pgn_notes(nodes[name], child)
             nodes[parent]["children"].append(name)
             pending.append((child, name, iter(child.variations)))
     return {"root": root, "root_id": "0", "nodes": nodes, "headers": headers}
@@ -125,6 +158,8 @@ def export_study(request):
     game = chess.pgn.Game()
     game.setup(board_from(request["root"]))
     game.comment = pgn_comment(nodes[root_id].get("comment"))
+    if "annotations" in nodes[root_id]:
+        set_pgn_annotations(game, nodes[root_id]["annotations"])
     for key in ("Event", "Site", "Date", "Round", "White", "Black", "Result", "WhiteElo", "BlackElo"):
         value = request.get("headers", {}).get(key)
         if isinstance(value, str) and len(value) <= 120 and not any(char in value for char in '"\r\n\\'):
@@ -144,6 +179,8 @@ def export_study(request):
             nags = [value for value in record.get("nags", []) if type(value) is int and 0 <= value <= 255]
             variation = parent.add_variation(chess.Move.from_uci(move["uci"]), comment=pgn_comment(record.get("comment")),
                                              starting_comment=pgn_comment(record.get("starting_comment")), nags=nags)
+            if "annotations" in record:
+                set_pgn_annotations(variation, record["annotations"])
             pending.append((variation, child, branch))
     if len(visited) != len(nodes):
         raise ValueError("The move tree has detached positions.")
@@ -250,7 +287,10 @@ class LiveGames:
         if (config.get("mode"), config.get("round"), config.get("round_id")) != ("live", state["round"], state["round_id"]):
             raise ValueError("The selected journal does not match the championship round.")
         start = next((row for row in rows if row["type"] == "game_start"), {})
-        scores = next((row.get("score_before") for row in rows if row["type"] == "context_config"), None) or []
+        forecast_config = next((row for row in rows if row["type"] == "context_config"), {})
+        scores = forecast_config.get("score_before") or []
+        pipeline = {key: config.get(key) for key in ("primary", "weights_sha256", "script_sha256", "nodes")}
+        pipeline.update({key: forecast_config.get(key) for key in ("clock_weights_sha256", "outcome_weights_sha256", "score_before")})
         players = {side: {"key": start.get(side), "name": PLAYER_NAMES.get(start.get(side), side.title()),
                           "rating": start.get("ratings", {}).get(side + "_elo"),
                           "score": scores[("gukesh", "sindarov").index(start[side])]
@@ -281,6 +321,8 @@ class LiveGames:
             if saved["moves"][:len(moves)] != moves or final != saved["result"]:
                 raise ValueError("The recorded session conflicts with the archived game.")
             moves = saved["moves"]
+            if len(saved.get("clocks", [])) == len(moves):
+                clocks = dict(enumerate(saved["clocks"]))
         game = {"white": start.get("white"), "black": start.get("black"), "moves": moves, "result": final}
         evidence = archived
         if not evidence and moves and set((game["white"], game["black"])) == PLAYER_NAMES.keys():
@@ -303,25 +345,29 @@ class LiveGames:
                     if row.get("ply") in plies and row["type"] in {"prediction", "context_forecast"}:
                         (prediction_rows if row["type"] == "prediction" else contexts)[row["ply"]] = row
         nodes, game_board = {}, chess.Board()
-        move = None
+        move, observed_clocks = None, {"white": None, "black": None}
         for ply in range(len(moves) + 1):
             name = str(ply)
             node = view(game_board, name=name, move=move, parent=str(ply - 1) if ply else None)
+            node["clocks"] = observed_clocks.copy()
             analysis = prediction_rows.get(ply, {})
             context = contexts.get(ply, {})
             if (analysis.get("fen") == node["fen"]
                     and analysis.get("player") == game["white" if game_board.turn else "black"]):
                 engine = lines_for(game_board, analysis["stockfish_top5"])
                 human = outcome_values(context.get("human_white_draw_black")) if context.get("fen") == node["fen"] else None
-                node["analysis"] = {"engine": engine, "v1": policy(game_board, analysis["candidates"], "v1"),
+                node["analysis"] = {"fen": node["fen"], "position_key": node["position_key"],
+                                    "engine": engine, "v1": policy(game_board, analysis["candidates"], "v1"),
                                     "dsc": policy(game_board, analysis["candidates"], "dsc"),
                                     "wdl": human or (engine[0]["wdl"] if engine else None),
                                     "wdl_source": "Human outcome model" if human else "Stockfish WDL", "source": "Recorded forecast",
-                                    "active": analysis.get("active", False)}
+                                    "active": analysis.get("active", False), "recorded_at": analysis.get("utc")}
             if ply < len(moves):
                 move = take_move(game_board, moves[ply])
                 node["played"] = move
                 node["children"].append(str(ply + 1))
+                if clocks.get(ply) is not None:
+                    observed_clocks["white" if move["side"] == "w" else "black"] = clocks[ply]
             node["comparison"] = strict.get(ply)
             nodes[name] = node
         latest = str(len(moves))
@@ -330,7 +376,7 @@ class LiveGames:
                    "White": players["white"]["name"], "Black": players["black"]["name"], "Result": final}
         return {"root": STANDARD_FEN, "root_id": "0", "nodes": nodes, "headers": headers,
                 "round": state["round"], "round_id": state["round_id"], "phase": state["phase"], "message": state.get("message"),
-                "next_round": state.get("next_round"), "latest": latest, "review": review, "result": final, "players": players,
+                "next_round": state.get("next_round"), "latest": latest, "review": review, "result": final, "players": players, "pipeline": pipeline,
                 "clocks": {"white": next((value for ply, value in reversed(clocks.items()) if ply % 2 == 0 and value is not None), None),
                            "black": next((value for ply, value in reversed(clocks.items()) if ply % 2 == 1 and value is not None), None)},
                 "accuracy": evidence.get("metrics", {}), "scores": list(strict.values())}

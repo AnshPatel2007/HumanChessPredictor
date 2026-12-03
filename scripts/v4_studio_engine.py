@@ -17,7 +17,7 @@ from cp4.common import guard
 from cp4.common.hashing import sha256_file, sha256_obj
 from cp4.common.paths import DATA, ROOT
 from cp4.common.runrec import utc_now
-from scripts.v4_studio_data import PLAYER_NAMES, ReadOnlyRecord, lines_for, outcome_values, policy, replay
+from scripts.v4_studio_data import PLAYER_NAMES, ReadOnlyRecord, lines_for, outcome_values, policy, position_key, replay
 
 
 BUDGETS = (10_000, 50_000, 160_000)
@@ -62,7 +62,8 @@ class Analyzer:
     def __init__(self):
         self.lock = Lock()
         self.engine = self.theta = self.config = self.outcome = self.timer = None
-        self.cache = OrderedDict()
+        self.engine_cache = OrderedDict()
+        self.forecast_cache = OrderedDict()
 
     def release(self):
         if self.engine is not None:
@@ -127,20 +128,29 @@ class Analyzer:
                 ratings[side + "_elo"] = elo
             if type(clock) in (int, float) and 0 <= clock <= 86_400:
                 clocks[color] = clock
-        key = sha256_obj([board.root().fen(), request["moves"], nodes, lines, with_model, profiles, ratings,
-                          clocks[chess.WHITE], clocks[chess.BLACK]])
+        position = position_key(board)
+        search = (position, nodes, lines)
+        forecast = sha256_obj([position, profiles, ratings, clocks[chess.WHITE], clocks[chess.BLACK]])
         if not self.lock.acquire(blocking=False):
             raise Busy("The previous position is still being analyzed.")
         try:
-            if key in self.cache:
-                self.cache.move_to_end(key)
-                return self.cache[key]
-            output = self.analyze(board, nodes, lines, with_model, profiles, ratings, clocks)
-            if not output.get("model_error"):
-                self.cache[key] = output
-                if len(self.cache) > 48:
-                    self.cache.popitem(last=False)
-            return output
+            if search not in self.engine_cache:
+                self.engine_cache[search] = self.analyze_engine(board, nodes, lines, position)
+                if len(self.engine_cache) > 64:
+                    self.engine_cache.popitem(last=False)
+            self.engine_cache.move_to_end(search)
+            result = self.engine_cache[search]
+            if not with_model or board.outcome(claim_draw=False) is not None:
+                return result
+            if forecast not in self.forecast_cache:
+                human = self.analyze_forecast(board, profiles, ratings, clocks)
+                if human.get("model_error"):
+                    return {**result, **human}
+                self.forecast_cache[forecast] = human
+                if len(self.forecast_cache) > 48:
+                    self.forecast_cache.popitem(last=False)
+            self.forecast_cache.move_to_end(forecast)
+            return {**result, **self.forecast_cache[forecast]}
         finally:
             if self.timer is not None:
                 self.timer.cancel()
@@ -149,10 +159,10 @@ class Analyzer:
             self.timer.start()
             self.lock.release()
 
-    def analyze(self, board, nodes, count, with_model, profiles, ratings, clocks):
+    def analyze_engine(self, board, nodes, count, position):
         from test_stockfish import analyze
 
-        result = {"fen": board.fen(), "engine": [], "v1": [], "dsc": [], "wdl": None,
+        result = {"fen": board.fen(), "position_key": position, "engine": [], "v1": [], "dsc": [], "wdl": None,
                   "wdl_source": None, "source": "Sandbox analysis", "budget": nodes}
         if board.outcome(claim_draw=False) is not None:
             return result
@@ -165,13 +175,16 @@ class Analyzer:
         except (chess.engine.EngineError, TimeoutError):
             self.release()
             raise RuntimeError("Stockfish could not finish this position. Try a smaller search budget.") from None
-        if not with_model:
-            return result
+        return result
+
+    def analyze_forecast(self, board, profiles, ratings, clocks):
         mover = profiles.get("white" if board.turn else "black")
         if mover is None:
-            return {**result, "model_error": "Choose the profile for the side to move to run the human-move model."}
+            return {"model_error": "Choose the profile for the side to move to run the human-move model."}
+        result = {}
         try:
             from adaptive_predictor import prediction
+            engine = self.prepare_engine()
             moves, device = self.human_policy(board, ratings)
 
             class PositionPolicy:
@@ -183,7 +196,10 @@ class Analyzer:
             engine.configure({"Clear Hash": None})
             legal, v1, dsc, _ = prediction(board, mover, clocks[board.turn], ratings, PositionPolicy(), engine, self.theta, self.config["nodes"])
             candidates = [{"uci": move.uci(), "v1": float(a), "dsc": float(b)} for move, a, b in zip(legal, v1, dsc, strict=True)]
-            result.update(v1=policy(board, candidates, "v1"), dsc=policy(board, candidates, "dsc"))
+            v1_policy, dsc_policy = policy(board, candidates, "v1"), policy(board, candidates, "dsc")
+            if not v1_policy or not dsc_policy:
+                raise ValueError("The forecast did not cover the legal moves for this position.")
+            result.update(v1=v1_policy, dsc=dsc_policy)
             result.update(profile=PLAYER_NAMES[mover], device=device)
         except (OSError, ValueError, RuntimeError, chess.engine.EngineError, TimeoutError) as error:
             result["model_error"] = str(error)

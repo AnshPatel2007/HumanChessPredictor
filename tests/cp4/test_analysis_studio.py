@@ -9,12 +9,17 @@ import pytest
 from cp4.common.io import append_jsonl_fsync, atomic_write_json
 from scripts import v4_analysis_studio as http
 from scripts import v4_studio_data as studio
+from scripts.v4_studio_engine import Analyzer
 
 
 def test_pgn_round_trip_preserves_alternative_lines_and_annotations():
-    pgn = '[White "Gukesh D"]\n[Black "Javokhir Sindarov"]\n\n1. e4 {center} (1. d4 $1 d5 (1... Nf6)) e5 2. Nf3 *'
+    pgn = ('[White "Gukesh D"]\n[Black "Javokhir Sindarov"]\n\n'
+           '{[%csl Yd4]} 1. e4 {center [%cal Ge2e4]} (1. d4 $1 d5 (1... Nf6)) e5 2. Nf3 *')
     tree = studio.import_study("pgn", pgn)
     assert len(tree["nodes"]) == 7 and len(tree["nodes"]["0"]["children"]) == 2
+    assert tree["nodes"]["0"]["annotations"] == [{"from": "d4", "to": "d4", "color": "gold"}]
+    move = tree["nodes"]["1"]
+    assert move["annotations"] == [{"from": "e2", "to": "e4", "color": "green"}]
     restored = studio.import_study("pgn", studio.export_study(tree))
     assert restored["nodes"] == tree["nodes"]
     assert restored["headers"]["White"] == "Gukesh D"
@@ -33,6 +38,46 @@ def test_legal_moves_special_moves_and_branch_identity():
     assert promotion["fen"].startswith("R6k/")
     castle = studio.position({"root": "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "moves": [], "move": "e1g1"})
     assert castle["move"]["san"] == "O-O"
+
+
+def test_position_key_includes_the_actual_move_history():
+    moves = ["g1f3", "g8f6", "b1c3", "b8c6"]
+    first = studio.replay(chess.STARTING_FEN, moves)
+    transposed = studio.replay(chess.STARTING_FEN, moves[2:] + moves[:2])
+    assert first.fen() == transposed.fen()
+    assert studio.position_key(first) != studio.position_key(transposed)
+    assert studio.view(first)["position_key"] == studio.position_key(first.copy())
+
+
+def test_sandbox_caches_engine_and_human_forecasts_by_their_own_inputs(monkeypatch):
+    analyzer = Analyzer()
+    engine_calls, human_calls = [], []
+
+    def search(board, nodes, lines, position):
+        engine_calls.append((nodes, lines, position))
+        return {"fen": board.fen(), "position_key": position, "engine": [nodes]}
+
+    def human(board, profiles, ratings, clocks):
+        human_calls.append((profiles, ratings, clocks))
+        return {"v1": ["e4"]}
+
+    monkeypatch.setattr(analyzer, "analyze_engine", search)
+    monkeypatch.setattr(analyzer, "analyze_forecast", human)
+    request = {"root": chess.STARTING_FEN, "moves": [], "nodes": 10_000, "lines": 3,
+               "predict": False, "profiles": {"white": "gukesh", "black": "sindarov"}}
+    try:
+        result = analyzer.query(request)
+        assert len(engine_calls) == 1 and not human_calls and "v1" not in result
+        combined = analyzer.query({**request, "predict": True})
+        assert combined == {**result, "v1": ["e4"]}
+        assert combined["position_key"] == studio.position_key(chess.Board())
+        deeper = analyzer.query({**request, "predict": True, "nodes": 160_000})
+        assert deeper["engine"] == [160_000] and len(engine_calls) == 2 and len(human_calls) == 1
+        analyzer.query({**request, "predict": True, "clocks": {"white": 120}})
+        assert len(engine_calls) == 2 and len(human_calls) == 2
+    finally:
+        if analyzer.timer:
+            analyzer.timer.cancel()
 
 
 def test_engine_values_and_wdl_are_converted_from_the_mover_to_white():

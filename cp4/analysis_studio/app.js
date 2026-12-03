@@ -1,12 +1,13 @@
 import {Board, COLORS, pieceElement, pieceName} from "/board.js";
+import {cachedAnalysis, exactPosition, lineTo as historyLine, refreshLive} from "/position-state.js";
 
 const el = (id) => document.getElementById(id);
-const text = (id, value) => { el(id).textContent = value; };
+const text = (id, value) => { if (el(id).textContent !== String(value)) el(id).textContent = value; };
 const percent = (value, digits = 1) => Number.isFinite(value) ? (value * 100).toFixed(digits) + "%" : "—";
 const prefsKey = "cp-analysis-preferences-v1";
 const studyKey = "cp-analysis-workspace-v1";
 const names = {gukesh: "Gukesh D", sindarov: "Javokhir Sindarov"};
-const defaults = {theme: "dark", palette: "walnut", size: 100, flip: false, coordinates: true, policy: "v1",
+const defaults = {theme: "dark", palette: "slate", size: 100, flip: false, coordinates: true, policy: "v1",
   suggestions: 5, budget: 50000, lines: 3, automatic: true, human: true, white: "gukesh", black: "sindarov",
   layers: {model: true, engine: true, last: true, notes: true}};
 
@@ -15,19 +16,35 @@ function load(key, fallback) {
 }
 
 function save(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private browsing can disable local storage. */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
 }
 
 const stored = load(studyKey, {});
 let sandbox = stored.sandbox?.nodes?.[stored.sandbox.anchor] ? stored.sandbox : null;
+const studies = new Map(Object.entries(stored.studies || {}));
 const notes = stored.notes && typeof stored.notes === "object" ? stored.notes : {};
 const prefs = {...defaults, ...load(prefsKey, {})};
 let mode = "live", live = null, etag = "", follow = true, liveCursor = "0", sandboxCursor = stored.cursor ?? sandbox?.anchor;
 let connected = false, selectedTab = "moves", annotated = false, color = "rose";
-let busy = false, request = null, activeAnalysis = null, resolvePromotion = null, graphPoints = [];
+let busy = false, request = null, activeAnalysis = null, resolvePromotion = null, graphPoints = [], barPosition = null;
 const branchOpen = new Set();
-const analyses = new Map();
+const engineResults = new Map();
+const forecastResults = new Map();
 const preferred = new Map();
+const rendered = new Map();
+
+function changed(part, values) {
+  const signature = JSON.stringify(values);
+  if (rendered.get(part) === signature) return false;
+  rendered.set(part, signature);
+  return true;
+}
+
+function remember(cache, key, result) {
+  cache.delete(key);
+  cache.set(key, result);
+  if (cache.size > 250) cache.delete(cache.keys().next().value);
+}
 
 function nodeElement(tag, content, className) {
   const item = document.createElement(tag);
@@ -44,27 +61,38 @@ function button(content, handler, className) {
 }
 
 function storeWork() {
-  save(studyKey, {sandbox, cursor: sandboxCursor, notes});
+  const others = Object.fromEntries([...studies].filter(([scope]) => scope !== sandbox?.scope));
+  if (!save(studyKey, {sandbox, cursor: sandboxCursor, notes, studies: others})) {
+    showNotice("This browser could not save the workspace. Export your study to keep your changes.");
+  }
 }
 
 function study() { return mode === "live" ? live : sandbox; }
 function current() { return study()?.nodes[mode === "live" ? liveCursor : sandboxCursor]; }
 function namespace() { return mode === "live" ? "live:" + (live?.round_id || "waiting") : "sandbox:" + sandbox?.scope; }
 function keyFor(node = current()) { return namespace() + ":" + node?.id; }
-function cacheKey(node = current()) {
-  return JSON.stringify([keyFor(node), node?.fen, prefs.budget, prefs.lines, prefs.human, prefs.white, prefs.black, sandbox?.ratings]);
+function drawingsFor(node = current()) { return notes[keyFor(node)] ?? node?.annotations ?? []; }
+
+function sandboxInputs(node) {
+  const position = exactPosition(sandbox, node);
+  const profiles = {white: prefs.white, black: prefs.black};
+  const ratings = {white: sandbox.ratings?.[prefs.white], black: sandbox.ratings?.[prefs.black]};
+  const clocks = node.clocks || {};
+  const engineKey = JSON.stringify([position, prefs.budget, prefs.lines]);
+  const forecastKey = JSON.stringify([position, profiles, ratings, clocks]);
+  return {engineKey, forecastKey, key: JSON.stringify([keyFor(node), engineKey, prefs.human && forecastKey]),
+    payload: {root: sandbox.root, moves: lineTo(node, sandbox), nodes: prefs.budget, lines: prefs.lines, profiles, ratings, clocks}};
 }
 
 function analysisFor(node) {
   if (!node) return null;
-  const result = mode === "live" ? node.analysis : analyses.get(cacheKey(node));
-  return result && (!result.fen || result.fen === node.fen) ? result : null;
+  if (mode === "live") return node.analysis?.fen === node.fen && node.analysis.position_key === node.position_key ? node.analysis : null;
+  const {engineKey, forecastKey} = sandboxInputs(node);
+  return cachedAnalysis(node, engineResults.get(engineKey), prefs.human ? forecastResults.get(forecastKey) : null);
 }
 
 function lineTo(node, tree = study()) {
-  const moves = [];
-  for (let pos = node; pos?.parent != null; pos = tree.nodes[pos.parent]) moves.push(pos.move.uci);
-  return moves.reverse();
+  return historyLine(node, tree);
 }
 
 async function post(url, data, signal) {
@@ -90,20 +118,33 @@ function renderPlayer(id, side, turn, material) {
   const initials = name.split(" ").map((part) => part[0]).slice(0, 2).join("");
   const rating = details?.rating || (mode === "sandbox" ? sandbox.ratings?.[assigned] : null);
   const label = `${side === "white" ? "White" : "Black"}${rating ? " · " + rating : ""}`;
+  const clock = current()?.clocks?.[side];
+  if (!changed(id, [name, side, label, turn, material, clock])) return;
   const elements = [nodeElement("span", initials, "monogram"), nodeElement("span", name, "player-name"), nodeElement("span", label, "rating")];
   if (material > 0) {
     const balance = nodeElement("span", "+" + material, "material");
     balance.title = "Material advantage in pawn units";
     elements.push(balance);
   }
-  if (turn === side[0]) elements.push(nodeElement("span", "To move", "turn-indicator"));
+  if (Number.isFinite(clock)) {
+    const seconds = Math.round(clock);
+    const display = `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    const time = nodeElement("time", display, "clock");
+    time.title = current().clock_inherited ? "Clock carried over from the recorded game" : "Recorded clock at this position";
+    elements.push(time);
+  }
+  if (turn === side[0]) {
+    const indicator = nodeElement("span", "To move", "turn-indicator");
+    indicator.title = "Side to move";
+    elements.push(indicator);
+  }
   el(id).replaceChildren(...elements);
 }
 
 const board = new Board(el("board"), el("arrows"), {
   note: (from, to) => {
     const key = keyFor();
-    const drawings = notes[key] ??= [];
+    const drawings = notes[key] ??= [...drawingsFor()];
     const existing = drawings.findIndex((note) => note.from === from && note.to === to && note.color === color);
     if (existing >= 0) drawings.splice(existing, 1);
     else drawings.push({from, to, color});
@@ -111,8 +152,9 @@ const board = new Board(el("board"), el("arrows"), {
     renderBoard();
   },
   move: async (choices) => {
+    const fromPosition = keyFor();
     const move = choices.length === 1 ? choices[0] : await promote(choices);
-    if (move) await addLine([move]);
+    if (move && fromPosition === keyFor()) await addLine([move]);
   },
 });
 
@@ -134,52 +176,58 @@ function promote(choices) {
   return new Promise((resolve) => { resolvePromotion = resolve; });
 }
 
-function evaluations(analysis) {
+function evaluations(node, analysis) {
   const best = analysis?.engine?.[0];
-  const outcome = analysis?.wdl;
+  const outcome = analysis?.wdl?.length === 3 && analysis.wdl.every(Number.isFinite) ? analysis.wdl : null;
   const bar = el("wdl-bar");
-  if (outcome?.length === 3) {
-    const list = ["white-win", "draw", "black-win"].map((name, i) => {
-      const label = ["White win", "Draw", "Black win"][i] + " " + percent(outcome[i]);
-      const element = nodeElement("div", outcome[i] >= .06 ? percent(outcome[i], 0) : "", name);
-      element.style.setProperty("--fraction", (outcome[i] * 100) + "%");
-      element.title = label;
-      element.setAttribute("aria-label", label);
-      return element;
-    });
-    const label = `White win ${percent(outcome[0])} · Draw ${percent(outcome[1])} · Black win ${percent(outcome[2])}`;
-    text("outcome-summary", label);
-    bar.setAttribute("aria-label", label);
-    bar.title = label;
-    bar.replaceChildren(...(prefs.flip ? list : list.reverse()));
-    text("wdl-name", analysis.wdl_source === "Human outcome model" ? "Human" : "Engine");
-    el("wdl-name").title = analysis.wdl_source;
-  } else {
-    bar.replaceChildren(nodeElement("div", "—", "wdl-empty"));
-    bar.title = "Outcome probabilities unavailable for this position";
-    bar.setAttribute("aria-label", bar.title);
-    text("wdl-name", "—");
-    text("outcome-summary", "");
-    el("wdl-name").removeAttribute("title");
+  const evalBar = el("eval-bar");
+  const position = JSON.stringify([namespace(), exactPosition(study(), node), prefs.flip]);
+  if (!changed("evaluations", [position, outcome, analysis?.wdl_source, best?.mate, best?.centipawns])) return;
+  const samePosition = position === barPosition;
+  barPosition = position;
+  for (const track of [bar, evalBar]) {
+    track.classList.toggle("animated", samePosition);
+    track.classList.toggle("flipped", prefs.flip);
   }
+  bar.classList.toggle("is-empty", !outcome);
+  const labels = ["White win", "Draw", "Black win"];
+  for (const [index, id] of ["wdl-white", "wdl-draw", "wdl-black"].entries()) {
+    const segment = el(id);
+    const value = outcome?.[index] ?? 0;
+    segment.style.setProperty("--fraction", value * 100 + "%");
+    segment.firstElementChild.textContent = value >= .045 ? percent(value, 0) : "";
+    segment.title = outcome ? labels[index] + " " + percent(value) : "";
+  }
+  const summary = outcome ? labels.map((label, index) => label + " " + percent(outcome[index])).join(" · ") : "Outcome probabilities unavailable";
+  text("outcome-summary", summary);
+  bar.title = summary;
+  bar.setAttribute("aria-label", summary);
+  text("wdl-name", outcome ? analysis.wdl_source === "Human outcome model" ? "Human" : "Engine" : "—");
+  el("wdl-name").title = outcome ? analysis.wdl_source || "Outcome probabilities" : "";
   const white = el("eval-white"), score = el("eval-value");
-  white.style.height = best ? (best.mate != null ? best.mate > 0 ? 100 : 0 : 50 + 49 * Math.tanh((best.centipawns ?? 0) / 450)) + "%" : "0";
+  const available = !!best && (best.mate != null || Number.isFinite(best.centipawns));
+  const value = best?.mate ?? best?.centipawns;
+  evalBar.classList.toggle("is-empty", !available);
+  white.style.height = !available ? "0" : (best.mate != null ? value > 0 ? 100 : 0 : 50 + 49 * Math.tanh(value / 450)) + "%";
   white.style.top = prefs.flip ? "0" : "auto";
   white.style.bottom = prefs.flip ? "auto" : "0";
-  const favorsWhite = (best?.mate ?? best?.centipawns ?? 0) >= 0;
+  const favorsWhite = value >= 0;
   const placeTop = favorsWhite === prefs.flip;
-  score.style.top = placeTop ? "0" : "auto";
-  score.style.bottom = placeTop ? "auto" : "0";
-  score.className = best ? favorsWhite ? "" : "black" : "na";
-  score.textContent = evalText(best);
-  el("eval-bar").setAttribute("aria-label", best ? "Stockfish, White perspective " + evalText(best) : "Engine evaluation unavailable");
+  score.style.top = available && placeTop ? "3px" : "auto";
+  score.style.bottom = available && !placeTop ? "3px" : "auto";
+  score.className = available ? favorsWhite ? "" : "black" : "na";
+  text("eval-value", evalText(best));
+  const description = !available ? "Stockfish evaluation unavailable" : best.mate != null ?
+    `${favorsWhite ? "White" : "Black"} can mate in ${Math.abs(value)}` : "Stockfish evaluation from White’s perspective " + evalText(best);
+  evalBar.setAttribute("aria-label", description);
+  evalBar.title = description;
 }
 
 function evalText(line) {
   if (!line) return "—";
   if (line.mate != null) return (line.mate < 0 ? "−" : "") + "M" + Math.abs(line.mate);
   if (!Number.isFinite(line.centipawns)) return "—";
-  return (line.centipawns < 0 ? "−" : "+") + (Math.abs(line.centipawns) / 100).toFixed(2);
+  return (line.centipawns < 0 ? "−" : line.centipawns > 0 ? "+" : "") + (Math.abs(line.centipawns) / 100).toFixed(2);
 }
 
 function renderBoard() {
@@ -191,14 +239,17 @@ function renderBoard() {
   const whiteBalance = pieces.reduce((sum, piece) => sum + (values[piece.toLowerCase()] || 0) * (piece === piece.toUpperCase() ? 1 : -1), 0);
   renderPlayer("player-top", upper, node.result ? null : node.turn, upper === "white" ? whiteBalance : -whiteBalance);
   renderPlayer("player-bottom", prefs.flip ? "black" : "white", node.result ? null : node.turn, prefs.flip ? -whiteBalance : whiteBalance);
-  board.set({node, key: keyFor(node), flip: prefs.flip, coordinates: prefs.coordinates, layers: prefs.layers,
-    notes: notes[keyFor(node)] || [], model: analysis?.[prefs.policy]?.[0]?.uci, engine: analysis?.engine?.[0]?.uci,
+  board.set({node, key: keyFor(node) + ":" + exactPosition(study(), node), flip: prefs.flip, coordinates: prefs.coordinates, layers: prefs.layers,
+    notes: drawingsFor(node), model: analysis?.[prefs.policy]?.[0]?.uci, engine: analysis?.engine?.[0]?.uci,
     annotating: annotated, color});
-  evaluations(analysis);
+  evaluations(node, analysis);
   text("board-position", node.move ? `${node.move.number}${node.move.side === "w" ? "." : "…"} ${node.move.san}` : "Starting position");
   for (const id of ["first", "prev"]) el(id).disabled = node.parent == null;
-  for (const id of ["next", "last"]) el(id).disabled = !node.children.length;
+  el("next").disabled = !node.children.length;
+  el("last").disabled = mode === "live" ? node.id === live.latest : !node.children.length;
   el("reset").disabled = node.id === (mode === "sandbox" ? sandbox.anchor : live.latest);
+  el("go-live").disabled = !live?.round_id || (mode === "live" && node.id === live.latest);
+  text("go-live", live?.result && live.result !== "*" ? "Latest" : "Go live");
 }
 
 function previewButton(item, uci) {
@@ -212,51 +263,80 @@ function renderForecast() {
   const result = analysisFor(node);
   const human = result?.[prefs.policy] || [], engine = result?.engine || [];
   const p = human[0], best = engine[0];
-  const running = activeAnalysis?.key === cacheKey(node) ? activeAnalysis : null;
-  const busyText = running?.message;
+  const running = mode === "sandbox" && activeAnalysis?.key === sandboxInputs(node).key ? activeAnalysis : null;
   const side = node.turn === "w" ? "White" : "Black";
+  const player = mode === "live" ? live?.players?.[side.toLowerCase()]?.name : names[prefs[side.toLowerCase()]];
+  let message = running?.message || result?.model_error || "";
+  if (!message && mode === "live") {
+    if (!connected) message = "Reconnecting to the public feed";
+    else if (node.refreshing || live.feedPending) message = "Refreshing · showing results for this position";
+  }
+  if (!message && p?.uci && p.uci === best?.uci) message = "Model and Stockfish agree";
   text("analysis-context", node.result ? "This position is terminal" :
-    [side + " to move", result?.source, result?.profile, result?.device?.toUpperCase()].filter(Boolean).join(" · "));
-  text("analysis-progress", busyText || result?.model_error || "");
-  el("analysis-progress").hidden = !(busyText || result?.model_error);
+    [player && player !== side ? `${player} to move` : `${side} to move`, result?.source].filter(Boolean).join(" · "));
+  text("analysis-progress", message);
+  el("analysis-progress").classList.toggle("working", !!request && !!running);
+  el("analysis-progress").classList.toggle("warning", !!running?.error || !!result?.model_error);
   el("analyze-now").hidden = mode !== "sandbox" || !!node.result;
-  el("analyze-now").disabled = !!busyText && !running?.error;
-  text("model-san", p?.san ?? "—"); text("model-pct", p ? percent(p.probability) + " likelihood" : "Forecast unavailable");
-  text("engine-san", best?.san ?? "—"); text("engine-cp", best ? evalText(best) + " · White perspective" : "Evaluation unavailable");
+  el("analyze-now").disabled = !!request && !!running;
+  text("analyze-now", running?.error ? "Retry" : "Analyze");
+  text("model-san", p?.san ?? "—");
+  text("model-pct", p ? percent(p.probability) + " likelihood" : running && !running.error && prefs.human ? "Forecast pending" : "Forecast unavailable");
+  text("engine-san", best?.san ?? "—");
+  text("engine-cp", best ? evalText(best) + " · White perspective" : running && !running.error ? "Evaluation pending" : "Evaluation unavailable");
+  for (const [id, item] of [["explore-model", p], ["explore-engine", best]]) {
+    const action = el(id);
+    action.dataset.uci = item?.uci || "";
+    action.disabled = !item?.uci;
+    action.title = item ? "Explore " + item.san + " in Sandbox" : "Analysis unavailable";
+  }
   const compare = el("contrast");
   compare.hidden = mode !== "live" || !node.played;
-  if (!compare.hidden) {
+  const playedProbability = result?.v1?.find((item) => item.uci === node.played?.uci)?.probability;
+  if (!compare.hidden && changed("comparison", [keyFor(node), node.played, node.comparison, playedProbability])) {
     const score = node.comparison;
-    const detail = score ? score.hit ? " · V1 predicted the move" : ` · V1 ranked it #${score.rank}` : " · No eligible forecast";
-    compare.replaceChildren(nodeElement("strong", "Played " + node.played.san), nodeElement("span", detail));
+    const detail = score ? score.hit ? "V1 predicted the move" : `V1 ranked it #${score.rank}` : "No eligible live forecast";
+    const comparison = score && Number.isFinite(playedProbability) ? detail + " · " + percent(playedProbability) : detail;
+    compare.replaceChildren(nodeElement("strong", "Played " + node.played.san), nodeElement("span", comparison));
   }
   text("rank-label", prefs.policy === "v1" ? "V1 predictions" : "DSC predictions");
   const linesByMove = new Map(engine.map((line) => [line.uci, line]));
-  el("predictions").replaceChildren(...human.slice(0, prefs.suggestions).map((row, index) => {
-    const action = button(null, () => addLine([row.uci]), "prediction");
-    action.title = "Explore " + row.san + " in Sandbox";
-    const label = nodeElement("span");
-    label.append(nodeElement("span", String(index + 1).padStart(2, "0"), "rank"), nodeElement("span", row.san, "prediction-san"));
-    const prob = nodeElement("span", null, "prob-cell"), track = nodeElement("span", null, "prob-track"), fill = nodeElement("span");
-    fill.style.setProperty("--fill", (row.probability * 100) + "%");
-    track.append(fill); prob.append(track, nodeElement("span", percent(row.probability)));
-    action.append(label, prob, nodeElement("span", evalText(linesByMove.get(row.uci)), "line-score"));
-    previewButton(action, row.uci);
-    return action;
-  }));
+  const shown = human.slice(0, prefs.suggestions);
+  if (changed("predictions", [board.state?.key, prefs.policy, shown.map((row) => [row.uci, row.san, row.probability])])) {
+    if (el("predictions").matches(":hover") || el("predictions").contains(document.activeElement)) board.setPreview(null);
+    el("predictions").replaceChildren(...shown.map((row, index) => {
+      const action = button(null, () => addLine([row.uci]), "prediction");
+      action.title = "Explore " + row.san + " in Sandbox";
+      const label = nodeElement("span");
+      label.append(nodeElement("span", String(index + 1), "rank"), nodeElement("span", row.san, "prediction-san"));
+      const prob = nodeElement("span", null, "prob-cell"), track = nodeElement("span", null, "prob-track"), fill = nodeElement("span");
+      fill.style.setProperty("--fill", (row.probability * 100) + "%");
+      track.append(fill); prob.append(track, nodeElement("span", percent(row.probability)));
+      action.append(label, prob, nodeElement("span", null, "line-score"));
+      previewButton(action, row.uci);
+      return action;
+    }));
+  }
+  for (const [index, label] of el("predictions").querySelectorAll(".line-score").entries()) {
+    const score = evalText(linesByMove.get(shown[index].uci));
+    if (label.textContent !== score) label.textContent = score;
+  }
   el("predictions-empty").hidden = human.length > 0;
-  text("predictions-empty", busyText && !running?.error ? "Waiting for results for this position." : "No forecast for the selected position.");
+  text("predictions-empty", running && !running.error && prefs.human ? "Waiting for a forecast for this position." :
+    mode === "sandbox" && !prefs.human ? "Human forecasts are disabled in Sandbox settings." : "No forecast for the selected position.");
   text("engine-depth", best?.depth ? "Depth " + best.depth : "");
-  el("continuations").replaceChildren(...engine.slice(0, prefs.lines).map((line) => {
+  const continuations = engine.slice(0, prefs.lines);
+  if (changed("continuations", [board.state?.key, continuations])) el("continuations").replaceChildren(...continuations.map((line) => {
     const item = nodeElement("div", null, "continuation");
     const moves = nodeElement("div", null, "pv");
-    for (const [index, move] of line.pv.slice(0, 7).entries()) {
+    for (const [index, move] of (line.pv || []).slice(0, 7).entries()) {
       const choice = button(move.san, () => addLine(line.pv.slice(0, index + 1).map((step) => step.uci)));
       choice.title = "Explore through " + move.san;
       if (!index) previewButton(choice, line.uci);
       moves.append(choice);
     }
-    item.append(nodeElement("span", evalText(line), "value"), moves, button("Play line", () => addLine(line.pv.map((move) => move.uci)), "quiet"));
+    item.append(nodeElement("span", evalText(line), "value"), moves);
+    if (line.pv?.length) item.append(button("Play line", () => addLine(line.pv.map((move) => move.uci)), "quiet"));
     return item;
   }));
   el("continuations-empty").hidden = engine.length > 0;
@@ -269,44 +349,86 @@ function nextNode(node) {
 
 function moveTree() {
   const tree = study(), currentNode = current();
-  if (!tree || !currentNode) return;
+  const contents = Object.values(tree.nodes).map((node) => [node.id, node.children, node.move, node.name, node.comment, node.nags, node.comparison]);
+  const scroller = el("move-tree");
+  const canName = mode === "sandbox" && currentNode.parent != null;
+  el("rename-branch").hidden = !canName;
+  text("rename-branch", currentNode.name ? "Rename branch" : "Name branch");
+  if (!changed("move-tree", [namespace(), contents])) {
+    markCurrentMove(scroller, currentNode);
+    return;
+  }
+  const scroll = scroller.scrollTop;
+  const focused = scroller.contains(document.activeElement) ? document.activeElement.dataset.node : null;
   const ancestry = new Set();
   for (let node = currentNode; node; node = tree.nodes[node.parent]) ancestry.add(node.id);
   function build(parent, first) {
     const list = nodeElement("div", null, "move-list");
+    let turn = null, variations = [];
     for (let name = first, branch = !!first && first !== parent.children[0]; name; ) {
       const node = tree.nodes[name];
-      if (node.move.side === "w" || !list.childNodes.length) list.append(nodeElement("span", node.move.number + (node.move.side === "w" ? "." : "…")));
-      const move = button(node.move.san, () => navigate(node.id), node.id === currentNode.id ? "current" : undefined);
+      if (!turn || node.move.side === "w") {
+        turn = nodeElement("div", null, "turn-row");
+        turn.append(nodeElement("span", node.move.number + ".", "turn-number"));
+        list.append(turn);
+      }
+      const move = button(node.move.san, () => navigate(node.id));
       move.dataset.node = node.id;
-      move.title = `Go to ${node.move.number} ${node.move.san}`;
-      list.append(move);
+      move.dataset.side = node.move.side;
+      const scored = mode === "live" && parent.played?.uci === node.move.uci && parent.comparison;
+      if (scored) move.dataset.scored = scored.hit ? "hit" : "miss";
+      move.title = [node.name, node.comment, scored ? scored.hit ? "V1 predicted this move" : `V1 rank #${scored.rank}` : ""]
+        .filter(Boolean).join(" · ") || `Go to ${node.move.number} ${node.move.san}`;
+      turn.append(move);
       if (!branch) {
         for (const alt of parent.children.filter((id) => id !== name)) {
+          const branchKey = keyFor(tree.nodes[alt]);
           const variation = nodeElement("details", null, "branch");
-          variation.open = ancestry.has(alt) || branchOpen.has(keyFor(tree.nodes[alt]));
-          variation.addEventListener("toggle", () => variation.open ? branchOpen.add(keyFor(tree.nodes[alt])) : branchOpen.delete(keyFor(tree.nodes[alt])));
-          variation.append(nodeElement("summary", "Variation · " + tree.nodes[alt].move.san), build(parent, alt));
-          list.append(variation);
+          variation.open = ancestry.has(alt) || branchOpen.has(branchKey);
+          variation.addEventListener("toggle", () => variation.open ? branchOpen.add(branchKey) : branchOpen.delete(branchKey));
+          variation.append(nodeElement("summary", tree.nodes[alt].name || "Variation · " + tree.nodes[alt].move.san), build(parent, alt));
+          variations.push(variation);
         }
       }
       parent = node;
       name = node.children[0];
       branch = false;
+      if (!name || node.move.side === "b") {
+        list.append(...variations);
+        variations = [];
+        turn = null;
+      }
     }
     return list;
   }
-  el("move-tree").replaceChildren(tree.nodes[tree.root_id].children.length ? build(tree.nodes[tree.root_id], tree.nodes[tree.root_id].children[0])
+  scroller.replaceChildren(tree.nodes[tree.root_id].children.length ? build(tree.nodes[tree.root_id], tree.nodes[tree.root_id].children[0])
     : nodeElement("p", "Play a move to begin a variation.", "empty"));
-  const active = el("move-tree").querySelector(".current");
-  if (active) {
-    const scroller = el("move-tree"), bounds = scroller.getBoundingClientRect(), selected = active.getBoundingClientRect();
-    if (selected.bottom > bounds.bottom) scroller.scrollTop += selected.bottom - bounds.bottom + 5;
-    else if (selected.top < bounds.top) scroller.scrollTop -= bounds.top - selected.top + 5;
-  }
+  scroller.scrollTop = scroll;
+  if (focused) scroller.querySelector(`[data-node="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
+  markCurrentMove(scroller, currentNode, true);
+}
+
+function markCurrentMove(scroller, node, rebuilt = false) {
+  if (!changed("selected-move", [namespace(), node.id, selectedTab]) && !rebuilt) return;
+  const previous = scroller.querySelector(".current");
+  previous?.classList.remove("current");
+  previous?.removeAttribute("aria-current");
+  const active = scroller.querySelector(`[data-node="${CSS.escape(node.id)}"]`);
+  if (!active) return;
+  active.classList.add("current");
+  active.setAttribute("aria-current", "step");
+  for (let detail = active.closest("details"); detail; detail = detail.parentElement.closest("details")) detail.open = true;
+  if (selectedTab !== "moves") return;
+  const bounds = scroller.getBoundingClientRect(), selected = active.getBoundingClientRect();
+  if (selected.bottom > bounds.bottom) scroller.scrollTop += selected.bottom - bounds.bottom + 5;
+  else if (selected.top < bounds.top) scroller.scrollTop -= bounds.top - selected.top + 5;
+}
+
+function renderAccuracy() {
+  if (!changed("accuracy", [mode, live?.round_id, live?.accuracy, live?.scores])) return;
   const accuracy = el("accuracy");
   if (mode !== "live" || !live.accuracy?.n) {
-    accuracy.replaceChildren(nodeElement("p", mode === "live" ? "Accuracy appears as eligible forecasts are revealed." : "Sandbox analysis uses hypothetical positions. Live-game accuracy is available in Live game."));
+    accuracy.replaceChildren(nodeElement("p", mode === "live" ? "Accuracy appears as eligible forecasts are revealed." : "Switch to Live game to see scored forecasts."));
     return;
   }
   const metrics = live.accuracy;
@@ -337,25 +459,29 @@ function graph() {
   while (node) { path.unshift(node); node = tree.nodes[node.parent]; }
   node = current();
   while (node && nextNode(node)) { node = tree.nodes[nextNode(node)]; path.push(node); }
+  const scores = path.map((item) => analysisFor(item)?.engine?.[0]);
+  if (!changed("graph", [namespace(), width, height, prefs.theme, current()?.id, path.map((item, index) => [item.id, item.ply, evalText(scores[index])])])) return;
   const ratio = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
   const ctx = canvas.getContext("2d"); ctx.scale(ratio, ratio);
   const styles = getComputedStyle(document.documentElement);
   const left = 30, right = width - 10, top = 8, bottom = height - 20;
-  const y = (value) => top + (8 - Math.max(-8, Math.min(8, value))) * (bottom - top) / 16;
+  const extent = Math.max(1, ...scores.map((score) => score?.mate != null ? 8 : Math.abs(score?.centipawns || 0) / 100));
+  const limit = Math.min(8, Math.ceil(extent));
+  const y = (value) => top + (limit - Math.max(-limit, Math.min(limit, value))) * (bottom - top) / (2 * limit);
   const x = (index) => left + index * (right - left) / Math.max(1, path.length - 1);
   ctx.font = "12px Segoe UI, sans-serif"; ctx.fillStyle = styles.getPropertyValue("--quiet"); ctx.strokeStyle = styles.getPropertyValue("--line");
-  for (const value of [8, 0, -8]) {
+  for (const value of [limit, 0, -limit]) {
     ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
     ctx.fillText(value > 0 ? "+" + value : value, 2, y(value) + 4);
   }
-  graphPoints = path.map((item, i) => ({id: item.id, x: x(i), line: analysisFor(item)?.engine?.[0], ply: item.ply}));
-  const evaluated = graphPoints.filter((item) => item.line);
+  graphPoints = path.map((item, i) => ({id: item.id, x: x(i), line: scores[i], ply: item.ply}));
+  const evaluated = graphPoints.filter((item) => item.line && evalText(item.line) !== "—");
   el("graph-empty").hidden = evaluated.length > 0;
   if (!path.length) return;
   let previous = null;
   for (const point of graphPoints) {
-    if (!point.line) { previous = null; continue; }
+    if (!point.line || evalText(point.line) === "—") { previous = null; continue; }
     const line = point.line;
     const axis = line.mate != null ? line.mate < 0 ? -8 : 8 : line.centipawns / 100;
     const height = y(axis);
@@ -376,29 +502,45 @@ function graph() {
   if (path.length > 1) ctx.fillText(end, right - ctx.measureText(end).width, height - 4);
 }
 
+function adjacentDisagreement(direction) {
+  const node = current();
+  if (!node) return null;
+  const candidates = direction < 0 ? [...graphPoints].reverse() : graphPoints;
+  return candidates.find((point) => {
+    if ((point.ply - node.ply) * direction <= 0) return false;
+    const analysis = analysisFor(study().nodes[point.id]);
+    const model = analysis?.[prefs.policy]?.[0]?.uci, engine = analysis?.engine?.[0]?.uci;
+    return model && engine && model !== engine;
+  })?.id;
+}
+
 function render() {
   const boardState = current();
-  if (!boardState) return;
   const badge = el("feed-state");
-  let state = connected ? live?.result && live.result !== "*" ? "Match replay" : live?.round && live?.phase !== "off hours" ? "Public feed" : "Awaiting game" : "Feed unavailable";
+  let state = !connected ? "Reconnecting" : live?.feedPending ? "Refreshing" : live?.result && live.result !== "*" ? "Match replay" : live?.round && live?.phase !== "off hours" ? "Public feed" : "Awaiting game";
   if (mode === "sandbox") state = "Sandbox";
   badge.className = "badge " + (mode === "live" && !connected ? "error" : state === "Public feed" ? "live" : "neutral");
-  badge.textContent = state;
+  text("feed-state", state);
   const result = live?.result === "1/2-1/2" ? "½–½" : live?.result;
   text("event-label", mode === "sandbox" ? sandbox.headers?.Event || "Local variations" :
-    live?.round ? [`World Championship · Game ${live.round}`, result && result !== "*" ? result : null].filter(Boolean).join(" · ") : "World Championship");
+    ["World Championship", result && result !== "*" ? result : null].filter(Boolean).join(" · "));
+  text("workspace-title", mode === "sandbox" ? (sandbox.name || "Sandbox analysis") : live?.round ? `Game ${live.round} analysis` : "Match analysis");
   el("mode-live").setAttribute("aria-pressed", mode === "live");
   el("mode-sandbox").setAttribute("aria-pressed", mode === "sandbox");
   el("annotation").setAttribute("aria-pressed", annotated);
   el("annotation-tools").hidden = !annotated;
-  el("tab-moves").setAttribute("aria-pressed", selectedTab === "moves");
-  el("tab-accuracy").setAttribute("aria-pressed", selectedTab === "accuracy");
-  el("move-tree").hidden = selectedTab !== "moves";
+  for (const name of ["moves", "lines", "accuracy"]) el("tab-" + name).setAttribute("aria-pressed", selectedTab === name);
+  el("moves-body").hidden = selectedTab !== "moves";
+  el("lines-body").hidden = selectedTab !== "lines";
   el("accuracy").hidden = selectedTab !== "accuracy";
+  if (!boardState) return;
   renderBoard();
   renderForecast();
+  renderAccuracy();
   moveTree();
   graph();
+  el("moment-prev").disabled = !adjacentDisagreement(-1);
+  el("moment-next").disabled = !adjacentDisagreement(1);
 }
 
 function stopAnalysis() {
@@ -412,7 +554,7 @@ function stopAnalysis() {
 
 function navigate(id, track = false) {
   if (!study()?.nodes[id]) return;
-  stopAnalysis();
+  if (id !== current()?.id) stopAnalysis();
   if (mode === "live") {
     liveCursor = id;
     follow = track;
@@ -435,65 +577,104 @@ function sandboxFromLive(atPosition) {
   if (!source) return false;
   const sourceId = source.round_id || "start";
   const nodes = Object.fromEntries(Object.entries(source.nodes).map(([id, node]) => {
-    const {analysis: _analysis, comparison: _comparison, played: _played, ...position} = node;
+    const {analysis: _analysis, comparison: _comparison, played: _played, refreshing: _refreshing, ...position} = node;
+    position.children = [...node.children];
     return [id, position];
   }));
-  if (sandbox?.scope === sourceId && !Object.entries(nodes).some(([id, node]) => sandbox.nodes[id] && sandbox.nodes[id].fen !== node.fen)) {
+  const existing = sandbox?.scope === sourceId ? sandbox : studies.get(sourceId)?.sandbox;
+  if (existing && existing.root === source.root && !Object.entries(nodes).some(([id, node]) => {
+    const retained = existing.nodes[id];
+    return retained && (retained.fen !== node.fen || JSON.stringify(lineTo(retained, existing)) !== JSON.stringify(lineTo(node, source)));
+  })) {
+    if (sandbox && sandbox !== existing) archiveStudy();
+    sandbox = existing;
     for (const [id, node] of Object.entries(nodes)) {
       const branches = sandbox.nodes[id]?.children || [];
-      sandbox.nodes[id] = {...node, children: [...new Set([...node.children, ...branches])]};
+      sandbox.nodes[id] = {...sandbox.nodes[id], ...node, children: [...new Set([...node.children, ...branches])]};
     }
-    if (atPosition) sandboxCursor = liveCursor;
+    sandboxCursor = atPosition ? liveCursor : studies.get(sourceId)?.cursor || sandbox.anchor;
+    if (atPosition) sandbox.anchor = liveCursor;
+    useLiveProfiles(source);
     storeWork();
     return true;
   }
-  sandbox = {root: source.root, root_id: source.root_id, scope: sourceId, headers: {...source.headers}, nodes,
+  archiveStudy();
+  sandbox = {root: source.root, root_id: source.root_id, scope: existing ? crypto.randomUUID() : sourceId,
+    name: source.round ? `Game ${source.round} sandbox` : "Sandbox analysis", headers: {...source.headers}, nodes,
     anchor: liveCursor, ratings: championshipRatings()};
   sandboxCursor = liveCursor;
+  useLiveProfiles(source);
+  storeWork();
+  return true;
+}
+
+function useLiveProfiles(source) {
   if (source.players.white?.key && source.players.black?.key) {
     prefs.white = source.players.white.key;
     prefs.black = source.players.black.key;
     applyPrefs();
   }
-  storeWork();
-  return true;
+}
+
+function archiveStudy() {
+  if (sandbox) studies.set(sandbox.scope, {sandbox, cursor: sandboxCursor});
+}
+
+function openFiles() {
+  const options = new Map(studies);
+  if (sandbox) options.set(sandbox.scope, {sandbox, cursor: sandboxCursor});
+  const picker = el("saved-studies");
+  picker.replaceChildren(new Option("Choose a study", ""), ...[...options].reverse().map(([scope, entry]) =>
+    new Option(entry.sandbox.name || entry.sandbox.headers?.Event || "Sandbox study", scope)));
+  el("studies-field").hidden = !options.size;
+  text("file-error", "");
+  el("file-dialog").showModal();
+}
+
+function goLive() {
+  if (!live?.round_id) return;
+  stopAnalysis();
+  mode = "live";
+  navigate(live.latest, true);
 }
 
 function switchMode(target, fromPosition = false) {
   if (target === "sandbox" && (!sandbox || fromPosition) && !sandboxFromLive(fromPosition)) return false;
-  stopAnalysis();
+  if (target !== mode || fromPosition) stopAnalysis();
   mode = target;
   if (target === "sandbox" && !sandbox.nodes[sandboxCursor]) sandboxCursor = sandbox.anchor;
-  showNotice();
   render();
-  scheduleAnalysis();
+  if (!fromPosition) scheduleAnalysis();
   return true;
 }
 
 async function addLine(moves) {
   if (busy || !current() || !moves.length || !current().legal.includes(moves[0])) return;
   if (mode === "live" && !switchMode("sandbox", true)) return;
-  const node = current(), tree = sandbox, start = keyFor(node);
+  const node = current(), tree = sandbox, start = exactPosition(tree, node);
   busy = true;
   stopAnalysis();
   try {
     const body = {root: tree.root, moves: lineTo(node, tree)};
     const positions = moves.length === 1 ? [await post("/api/move", {...body, move: moves[0]})] :
       (await post("/api/line", {...body, line: moves})).positions;
-    if (mode !== "sandbox" || sandbox !== tree || start !== keyFor()) return;
-    if (Object.keys(tree.nodes).length + positions.length > 1_600) throw Error("Export this study before adding more positions.");
     let parent = node;
-    for (const position of positions) {
-      let id = parent.children.find((key) => tree.nodes[key].move.uci === position.move.uci);
-      if (!id) {
-        id = "branch-" + crypto.randomUUID();
-        tree.nodes[id] = {...position, id, parent: parent.id};
-        parent.children = [...parent.children, id];
-      }
+    let index = 0;
+    for (; index < positions.length; index++) {
+      const existing = parent.children.find((key) => tree.nodes[key].move.uci === positions[index].move.uci);
+      if (!existing) break;
+      parent = tree.nodes[existing];
+    }
+    if (Object.keys(tree.nodes).length + positions.length - index > 1_600) throw Error("Export this study before adding more positions.");
+    for (const position of positions.slice(index)) {
+      const id = "branch-" + crypto.randomUUID();
+      tree.nodes[id] = {...position, id, parent: parent.id, clocks: parent.clocks, clock_inherited: !!parent.clocks};
+      parent.children = [...parent.children, id];
       parent = tree.nodes[id];
     }
     showNotice();
-    navigate(parent.id);
+    if (mode === "sandbox" && sandbox === tree && current() && start === exactPosition(tree, current())) navigate(parent.id);
+    else storeWork();
   } catch (error) {
     showNotice(error.message);
     scheduleAnalysis();
@@ -503,42 +684,66 @@ async function addLine(moves) {
 }
 
 function scheduleAnalysis(force = false) {
-  if (mode !== "sandbox" || !current() || current().result || (!prefs.automatic && !force)) return;
-  const key = cacheKey(), node = current();
-  if ((!force && analyses.has(key)) || (request && activeAnalysis?.key === key)) return;
+  const node = current();
+  if (mode !== "sandbox" || !node || node.result || (!prefs.automatic && !force)) return;
+  const {engineKey, forecastKey, key, payload} = sandboxInputs(node);
+  const needEngine = force || !engineResults.has(engineKey);
+  const needForecast = prefs.human && (force || !forecastResults.has(forecastKey));
+  if ((!needEngine && !needForecast) || (request && activeAnalysis?.key === key)) return;
   stopAnalysis();
   const controller = new AbortController();
   request = controller;
-  activeAnalysis = {key, message: "Analyzing this position…"};
+  activeAnalysis = {key, message: needEngine ? "Evaluating with Stockfish…" : "Generating human forecast…"};
   renderForecast();
-  const payload = {root: sandbox.root, moves: lineTo(node), nodes: prefs.budget, lines: prefs.lines, predict: prefs.human,
-    profiles: {white: prefs.white, black: prefs.black}, ratings: {white: sandbox.ratings?.[prefs.white], black: sandbox.ratings?.[prefs.black]}};
-  const stillCurrent = () => request === controller && mode === "sandbox" && cacheKey() === key;
+  const stillCurrent = () => request === controller && mode === "sandbox" && sandboxInputs(current()).key === key;
 
-  async function analyze(attempt) {
-    if (!stillCurrent()) return;
+  async function fetchAnalysis(predict) {
+    for (let attempt = 0; stillCurrent(); attempt++) {
+      try {
+        const result = await post("/api/analyze", {...payload, predict}, controller.signal);
+        if (result.fen !== node.fen || (node.position_key && result.position_key !== node.position_key)) {
+          throw Error("Analysis returned a different position. Retry to analyze this board.");
+        }
+        return result;
+      } catch (error) {
+        if (!stillCurrent()) return null;
+        if (error.status !== 409 || attempt >= 24) throw error;
+        if (attempt === 2) {
+          activeAnalysis.message = "Waiting for the previous search to finish…";
+          renderForecast();
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(1800, 500 * (attempt + 1))));
+      }
+    }
+    return null;
+  }
+
+  async function analyze() {
     try {
-      const result = await post("/api/analyze", payload, controller.signal);
-      if (!stillCurrent()) return;
-      if (result.fen !== node.fen) throw Error("The engine returned results for a different position.");
-      analyses.set(key, result);
-      if (analyses.size > 250) analyses.delete(analyses.keys().next().value);
+      if (needEngine) {
+        const engine = await fetchAnalysis(false);
+        if (!engine || !stillCurrent()) return;
+        remember(engineResults, engineKey, engine);
+      }
+      if (needForecast) {
+        activeAnalysis = {key, message: "Generating human forecast…"};
+        render();
+        const result = await fetchAnalysis(true);
+        if (!result || !stillCurrent()) return;
+        if (result.model_error) throw Error(result.model_error);
+        const humanWdl = result.wdl_source === "Human outcome model";
+        remember(forecastResults, forecastKey, {v1: result.v1, dsc: result.dsc, profile: result.profile, device: result.device,
+          wdl: humanWdl ? result.wdl : null, wdl_source: humanWdl ? result.wdl_source : null});
+      }
       request = activeAnalysis = null;
-      renderBoard();
-      renderForecast();
-      graph();
     } catch (error) {
       if (!stillCurrent()) return;
-      if (error.status === 409 && attempt < 20) {
-        controller.timer = setTimeout(() => analyze(attempt + 1), 450);
-        return;
-      }
       request = null;
       activeAnalysis = {key, message: error.message, error: true};
-      renderForecast();
     }
+    render();
   }
-  controller.timer = setTimeout(() => analyze(0), 190);
+  controller.timer = setTimeout(analyze, 165);
 }
 
 function championshipRatings() {
@@ -549,8 +754,9 @@ async function readLive() {
   try {
     const response = await fetch("/api/live", {cache: "no-store", headers: etag ? {"If-None-Match": etag} : {}});
     if (response.status !== 304) {
-      const data = await response.json();
-      if (!response.ok) throw Error(data.error || "The championship journal is unavailable.");
+      const incoming = await response.json();
+      if (!response.ok) throw Error(incoming.error || "The championship journal is unavailable.");
+      const data = refreshLive(live, incoming);
       const freshGame = !live || live.round_id !== data.round_id;
       const finished = data.result && data.result !== "*";
       if (freshGame) {
@@ -562,18 +768,14 @@ async function readLive() {
       live = data;
       etag = response.headers.get("ETag") || "";
       connected = true;
-      if (mode === "live") { showNotice(); render(); }
+      if (mode === "live") render();
     } else if (!connected) {
       connected = true;
-      if (mode === "live") { showNotice(); render(); }
+      if (mode === "live") render();
     }
-  } catch (error) {
+  } catch {
     connected = false;
-    if (mode === "live") {
-      showNotice(error.message);
-      if (live) render();
-      else text("feed-state", "Feed unavailable");
-    }
+    if (mode === "live") render();
   }
   setTimeout(readLive, document.hidden ? 12000 : 3500);
 }
@@ -581,7 +783,8 @@ async function readLive() {
 function applyPrefs() {
   document.documentElement.dataset.theme = prefs.theme;
   document.documentElement.dataset.palette = prefs.palette;
-  document.documentElement.style.setProperty("--board-width", prefs.size + "%");
+  document.querySelector('meta[name="theme-color"]').content = prefs.theme === "light" ? "#eff1f3" : "#111319";
+  document.documentElement.style.setProperty("--board-scale", prefs.size / 100);
   text("theme", prefs.theme === "dark" ? "☼" : "☾");
   for (const [id, key] of Object.entries({"policy": "policy", "suggestions": "suggestions", "budget": "budget",
     "line-count": "lines", "white-profile": "white", "black-profile": "black", "palette": "palette", "board-size": "size"})) {
@@ -620,7 +823,8 @@ async function workspaceFile() {
   if (!tree) throw Error("Open a game or position first.");
   if (kind === "fen") return current().fen;
   const nodes = Object.fromEntries(Object.entries(tree.nodes).map(([id, node]) => [id, {
-    children: node.children, move: node.move, comment: node.comment, starting_comment: node.starting_comment, nags: node.nags,
+    children: node.children, move: node.move, comment: [node.name, node.comment].filter(Boolean).join("\n"),
+    starting_comment: node.starting_comment, nags: node.nags, annotations: drawingsFor(node),
   }]));
   return (await post("/api/export", {root: tree.root, root_id: tree.root_id, headers: tree.headers, nodes})).pgn;
 }
@@ -628,13 +832,36 @@ async function workspaceFile() {
 for (const [id, callback] of Object.entries({
   "mode-live": () => switchMode("live"), "mode-sandbox": () => switchMode("sandbox"),
   first: () => navigate(study()?.root_id), prev: previous, next, last: latest,
+  "go-live": goLive,
   reset: () => navigate(mode === "live" ? live?.latest : sandbox?.anchor, mode === "live"),
-  flip: toggleFlip, annotation: toggleNotes, "clear-notes": () => { delete notes[keyFor()]; storeWork(); renderBoard(); },
+  flip: toggleFlip, annotation: toggleNotes, "clear-notes": () => { notes[keyFor()] = []; storeWork(); renderBoard(); },
   "analyze-now": () => scheduleAnalysis(true), "open-settings": () => el("settings-dialog").showModal(),
-  "open-file": () => { text("file-error", ""); el("file-dialog").showModal(); },
+  "open-file": openFiles,
   shortcuts: () => el("help-dialog").showModal(),
   "tab-moves": () => { selectedTab = "moves"; render(); },
+  "tab-lines": () => { selectedTab = "lines"; render(); },
   "tab-accuracy": () => { selectedTab = "accuracy"; render(); },
+  "moment-prev": () => navigate(adjacentDisagreement(-1)),
+  "moment-next": () => navigate(adjacentDisagreement(1)),
+  "rename-branch": () => {
+    if (mode !== "sandbox" || !current()?.parent) return;
+    const dialog = el("branch-dialog");
+    dialog.dataset.position = keyFor();
+    el("branch-name").value = current().name || "";
+    dialog.showModal();
+  },
+  "copy-position": async () => {
+    if (!current()) return;
+    try {
+      await navigator.clipboard.writeText(current().fen);
+      showNotice("FEN copied to clipboard.");
+    } catch {
+      el("file-kind").value = "fen";
+      el("file-text").value = current().fen;
+      openFiles();
+      el("file-text").select();
+    }
+  },
   theme: () => { prefs.theme = prefs.theme === "dark" ? "light" : "dark"; applyPrefs(); render(); },
   fullscreen: async () => {
     try {
@@ -644,6 +871,20 @@ for (const [id, callback] of Object.entries({
     } catch (error) { showNotice(error.message); }
   },
 })) el(id).addEventListener("click", callback);
+
+for (const id of ["explore-model", "explore-engine"]) {
+  const pick = el(id);
+  pick.addEventListener("click", () => addLine([pick.dataset.uci]));
+  for (const event of ["mouseenter", "focus"]) pick.addEventListener(event, () => board.setPreview(pick.dataset.uci || null));
+  for (const event of ["mouseleave", "blur"]) pick.addEventListener(event, () => board.setPreview(null));
+}
+
+el("branch-form").addEventListener("submit", (event) => {
+  if (event.submitter?.value !== "save" || mode !== "sandbox" || el("branch-dialog").dataset.position !== keyFor()) return;
+  current().name = el("branch-name").value.trim();
+  storeWork();
+  render();
+});
 
 el("promotion-dialog").addEventListener("close", () => {
   resolvePromotion?.(null);
@@ -697,14 +938,35 @@ el("file-input").addEventListener("change", async (event) => {
   el("file-text").value = await file.text();
 });
 el("import").addEventListener("click", async () => {
+  const action = el("import");
+  if (action.disabled) return;
+  action.disabled = true;
   try {
-    const tree = await post("/api/import", {kind: el("file-kind").value, text: el("file-text").value});
-    sandbox = {...tree, scope: "import-" + crypto.randomUUID(), anchor: tree.root_id, ratings: championshipRatings()};
+    const kind = el("file-kind").value;
+    const tree = await post("/api/import", {kind, text: el("file-text").value});
+    stopAnalysis();
+    archiveStudy();
+    const event = tree.headers?.Event;
+    sandbox = {...tree, scope: "import-" + crypto.randomUUID(), anchor: tree.root_id, ratings: championshipRatings(),
+      name: event && event !== "?" ? event : kind === "fen" ? "Imported position" : "Imported game"};
     sandboxCursor = tree.root_id;
     storeWork();
     el("file-dialog").close();
     switchMode("sandbox");
   } catch (error) { text("file-error", error.message); }
+  finally { action.disabled = false; }
+});
+el("saved-studies").addEventListener("change", (event) => {
+  const scope = event.target.value;
+  const saved = scope === sandbox?.scope ? {sandbox, cursor: sandboxCursor} : studies.get(scope);
+  if (!saved?.sandbox?.nodes[saved.sandbox.anchor]) return;
+  stopAnalysis();
+  archiveStudy();
+  sandbox = saved.sandbox;
+  sandboxCursor = saved.cursor;
+  el("file-dialog").close();
+  switchMode("sandbox");
+  storeWork();
 });
 for (const [id, download] of [["export", true], ["copy", false]]) el(id).addEventListener("click", async () => {
   try {
@@ -720,7 +982,8 @@ for (const [id, download] of [["export", true], ["copy", false]]) el(id).addEven
 el("graph").addEventListener("pointermove", (event) => {
   const x = event.clientX - el("graph").getBoundingClientRect().left;
   const point = graphPoints.reduce((best, item) => Math.abs(x - item.x) < Math.abs(x - best.x) ? item : best, {x: Infinity});
-  text("graph-caption", point.id ? "Ply " + point.ply + " · " + evalText(point.line) : "White perspective");
+  const node = study()?.nodes[point.id];
+  text("graph-caption", node ? (node.move?.san || "Start") + " · " + (point.line ? evalText(point.line) : "No evaluation") : "White perspective");
 });
 el("graph").addEventListener("pointerleave", () => text("graph-caption", "White perspective · click to navigate"));
 el("graph").addEventListener("click", (event) => {
@@ -729,6 +992,12 @@ el("graph").addEventListener("click", (event) => {
   if (point.id) navigate(point.id);
 });
 new ResizeObserver(graph).observe(el("graph"));
+
+document.addEventListener("fullscreenchange", () => {
+  const full = document.fullscreenElement === el("board-frame");
+  el("fullscreen").title = full ? "Exit board fullscreen" : "Fullscreen board";
+  el("fullscreen").setAttribute("aria-pressed", full);
+});
 
 document.addEventListener("keydown", (event) => {
   if (document.querySelector("dialog[open]") || event.target.matches("input,textarea,select,[contenteditable]") || event.altKey || event.metaKey) return;

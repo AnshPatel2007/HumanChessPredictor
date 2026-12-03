@@ -23,7 +23,8 @@ from scripts.v4_studio_engine import Analyzer, Busy
 
 ASSETS = ROOT / "cp4/analysis_studio"
 STATIC = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript"), "/board.js": ("board.js", "text/javascript")}
+          "/app.js": ("app.js", "text/javascript"), "/board.js": ("board.js", "text/javascript"),
+          "/position-state.js": ("position-state.js", "text/javascript")}
 
 
 def variation(payload):
@@ -34,7 +35,7 @@ def variation(payload):
     return {"positions": [view(board, move=take_move(board, move)) for move in line]}
 
 
-def serve(port, live=None, engine=None):
+def serve(port, live=None, engine=None, *, assets=ASSETS):
     live = live or LiveGames()
     engine = engine or Analyzer()
     operations = {"/api/move": position, "/api/import": lambda data: import_study(data["kind"], data["text"]),
@@ -76,7 +77,7 @@ def serve(port, live=None, engine=None):
                     return self.send(200, raw, etag=etag)
                 if path in STATIC:
                     name, kind = STATIC[path]
-                    return self.send(200, (ASSETS / name).read_bytes(), kind)
+                    return self.send(200, (assets / name).read_bytes(), kind)
                 if path == "/favicon.ico":
                     return self.send(204, b"")
                 return self.send(404, {"error": "Page unavailable."})
@@ -110,13 +111,14 @@ def serve(port, live=None, engine=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8769)
+    parser.add_argument("--assets", type=Path, default=ASSETS, help="Serve a staged local UI for browser testing")
     args = parser.parse_args()
     if os.name == "nt":
         kernel = ctypes.WinDLL("kernel32")
         kernel.GetCurrentProcess.restype = ctypes.c_void_p
         kernel.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
         kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000)
-    with serve(args.port) as server:
+    with serve(args.port, assets=args.assets.resolve()) as server:
         if sys.stdout is not None:
             print(f"Analysis Studio · http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
