@@ -542,6 +542,18 @@ Results log (append-only)
   a worker timeout and retry fixture. Legacy pin verification passed for
   23,907 files against the original rollback plus the approved 0A hashes.
 
+- 2026-12-02 23:24 CST [2026-12-03 05:24 UTC], two completed pilot arms
+  provide an interim development comparison. On the same 3,000 POP-VAL
+  comparison positions (69 event clusters), DSC scored 62.93%, the
+  engine-free model averaged 63.38% and the cheap engine model averaged
+  67.52%. The paired cheap gain over engine-free was +4.14 pp (95% CI
+  +3.20 to +5.08). On 2,791 TGT-VAL positions (11 clusters) the scores were
+  61.52%, 61.88% and 68.37%, with a paired gain of +6.50 pp (CI +5.30 to
+  +8.45). Cheap's mean calibrated log loss declined from 1.0613 to 0.9406
+  on the population slice. ECE was 2.40%, above the T1 limit of 2.00%.
+  The cheap feature signal warrants the full comparison. Medium and deep
+  results and any T4 calibration work determine the search-budget decision.
+
 ### WP-00 code map
 
 - `live_spectator_unified.py` wraps the `live_spectator.py` runner, then restores

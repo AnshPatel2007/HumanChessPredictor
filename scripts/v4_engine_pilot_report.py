@@ -16,6 +16,7 @@ from cp4.common.io import atomic_write_json, atomic_write_text
 from cp4.common.paths import DATA, ROOT
 from cp4.common.runrec import RunRecord, utc_stamp
 from cp4.eval.bootstrap import paired_mean_delta
+from cp4.eval.metrics import fit_padded_temperature, per_position, summarize as policy_metrics
 from cp4.features import assemble, extract
 
 
@@ -65,6 +66,21 @@ def extraction_times(phase):
         return {"run": folder.name, "includes_cached_work": phase == "extended" or bool(re.search(r"\b[1-9]\d* resumed", log)),
                 "arms": durations}
     return None
+
+
+def reference_dsc(phase):
+    suffix = "_extended" if phase == "extended" else ""
+    spec = assemble.settings_for("noeng")
+    tune, _ = assemble.open_tensors(assemble.locate_tensors(spec, "full", "pilot_tune" + suffix))
+    temperature = fit_padded_temperature(tune["legal_logp"].astype(np.float64), tune["y_legal"])
+    report = {}
+    for name in GROUPS:
+        arrays, metadata = assemble.open_tensors(assemble.locate_tensors(spec, "full", name + suffix))
+        prior = arrays["legal_logp"]
+        stats = per_position(prior, prior, arrays["y_legal"], temperature)
+        report[name] = {**policy_metrics(stats), "temperature": temperature,
+                        "event_clusters": len({row["event_key"] or row["game_id"] for row in metadata})}
+    return report
 
 
 def paired(a, b, *, target=None, phase_label=None):
@@ -169,13 +185,17 @@ def main():
         samples, results = measurements(prereg, phase, run)
         comparisons, choice = decisions(samples, results, prereg, phase)
         timing = extraction_times(phase)
+        dsc = reference_dsc(phase)
         path = DATA / "reports" / f"E3_engine_pilot_{phase}_{utc_stamp(run.start)}.json"
         atomic_write_json(path, {"phase": phase, "scope": "inspected development", "results": results,
-                                 "identical_positions_candidates_and_dsc": True, "extraction_timing": timing,
+                                 "identical_positions_candidates_and_dsc": True, "extraction_timing": timing, "DSC": dsc,
                                  "paired": comparisons, "decision": choice})
         lines = ["# Engine budget pilot", "", f"{phase.capitalize()} stage. Inspected development results.", "",
                  "| Arm | Split | Positions | Events | Top-1 | Calibrated log loss | ECE | Coverage |",
                  "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for group, m in dsc.items():
+            lines.append(f"| DSC | {group} | {m['n']:,} | {m['event_clusters']} | {m['top1']:.2%} | "
+                         f"{m['log_loss']:.4f} | {m['ece']:.4f} | — |")
         for arm, groups in results.items():
             for group, m in groups.items():
                 lines.append(f"| {arm} | {group} | {m['n']:,} | {m['event_clusters']} | {m['top1']:.2%} | "
