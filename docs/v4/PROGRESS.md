@@ -6,7 +6,7 @@ Rules:
 - Keep "Current state" accurate. Timestamps are in CST (America/Chicago) with UTC in
 brackets.
 
-Current state (updated 2026-12-03 00:38 CST)
+Current state (updated 2026-12-03 01:02 CST)
 
 - v3: Phase 0A accepted. The wrapper supports classical rounds 8–14 with the
   verified pre-game score, a Windows awake request and a separate receipt journal.
@@ -21,7 +21,7 @@ Current state (updated 2026-12-03 00:38 CST)
   all three reference-fidelity thresholds. WP-10 starts with a paired pilot
   to measure human prediction across four engine budgets. The open sampling
   manifest is frozen. WP-11 selected FP32 and retained the post-window seal.
-  Deep comparison and transfer extraction is running. All four pilot arms
+  The final deep target transfer group is extracting. All four pilot arms
   have three fitted checkpoints. The Game 8 runbook and v3
   pipeline freeze are verified. The original v3 source is tagged
   `v3-live-pre0A`. The rollback copy and its verification report are in
@@ -638,6 +638,19 @@ Results log (append-only)
   Telemetry now retries on a later update if Windows reports a sharing
   violation on the dashboard status file. Failed status writes cannot
   interrupt model or feature checkpoints. The CP4 suite passed 60 tests.
+
+- 2026-12-03 01:02 CST [07:02 UTC], deep finished the population
+  comparison feature group with zero failures and 99.667% candidate
+  coverage. The three fixed deep checkpoints averaged 67.82% Top-1 and
+  0.92991 calibrated log loss across 3,000 positions. Deep minus cheap
+  was +0.30 pp (95% event CI −0.46 to +0.93) and deep minus medium was
+  +0.10 pp (CI −0.53 to +0.66). Log loss improved over medium and cheap.
+  The Top-1 contrasts leave material gains unresolved. The population
+  checkpoint includes the three selected weight hashes, with results in
+  `E3_pilot_primary_deep_population_checkpoint.json`, SHA-256
+  `431e8b8d162179d834a72c9a4b63bd86ec495319de1f1853a2a3b4ab556d853a`.
+  The deep target transfer group is still extracting. The final primary
+  report and the budget selection will use the preregistered sequence.
 
 ### WP-00 code map
 
