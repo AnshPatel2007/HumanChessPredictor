@@ -34,5 +34,9 @@ class Progress:
         now = monotonic()
         if force or now - self.updated >= 2:
             self.row.update(updated_utc=utc_now().isoformat(), elapsed_s=now - self.start)
-            atomic_write_json(self.path, self.row)
+            try:
+                atomic_write_json(self.path, self.row)
+            except OSError:
+                # Telemetry can retry on the next tick if a Windows reader holds the file open.
+                return
             self.updated = now

@@ -631,6 +631,14 @@ Results log (append-only)
   `f0e911931edc614f996b67a788d622a574efd958c986f718455737f0170009db`.
   These measurements use open or inspected data.
 
+- 2026-12-03 00:56 CST [06:56 UTC], the Game 8 guard was exercised with
+  simulated local times using the current schedule and match state. A new
+  140-second engine batch was admitted at 07:12 CST. The same batch was
+  refused at 07:13, and heavy entry was refused at both 07:15 and 07:30.
+  Telemetry now retries on a later update if Windows reports a sharing
+  violation on the dashboard status file. Failed status writes cannot
+  interrupt model or feature checkpoints. The CP4 suite passed 60 tests.
+
 ### WP-00 code map
 
 - `live_spectator_unified.py` wraps the `live_spectator.py` runner, then restores

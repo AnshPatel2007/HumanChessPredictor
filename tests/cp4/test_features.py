@@ -1,12 +1,13 @@
 from concurrent.futures import Future
 from datetime import date
+from types import SimpleNamespace
 
 import chess
 import numpy as np
 import pytest
 
 from cp4.data.ledger import SealedSplitAccess, open_batches
-from cp4.features import assemble, candidates, featurize, positions, store
+from cp4.features import assemble, candidates, featurize, positions, runtime, store
 from cp4.features import engine as engine_work
 from cp4.features.repertoire import Repertoire
 
@@ -136,3 +137,16 @@ def test_expired_position_restarts_only_its_engine(monkeypatch, tmp_path):
     assert not actual["failed"] and actual["cand_moves"] == ["e2e4"]
     work.close()
     assert launched[1].closed
+
+
+def test_busy_dashboard_file_cannot_interrupt_training(monkeypatch, tmp_path):
+    def blocked(*_):
+        raise PermissionError("status file is open for reading")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "atomic_write_json", blocked)
+        progress = runtime.Progress(SimpleNamespace(path=tmp_path), "training", total=100)
+        progress.write(force=True, processed=75)
+        assert progress.row["processed"] == 75
+    progress.write(force=True, checkpointed=75)
+    assert '"checkpointed": 75' in progress.path.read_text(encoding="utf-8")
