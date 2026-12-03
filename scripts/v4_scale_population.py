@@ -311,17 +311,27 @@ def worker(config, budget, campaign_id, snapshot, gain, run, progress):
 
 def queue(config, campaign_id, snapshot, run, progress):
     recent_archives = {}
+    controls = Settings()
     registration = {"campaign": campaign_id, "pin": snapshot, "goal": config["stages"][-1],
                     "pid": os.getpid(), "run": str(run.path.relative_to(ROOT)), "registered_utc": utc_now().isoformat()}
-    progress.write(force=True, state="waiting", dataset="Verified off-hours admission", total=config["stages"][-1])
+    progress.write(force=True, state="waiting", dataset="Verified off-hours admission", total=config["stages"][-1],
+                   control_supported=True)
     atomic_write_json(run.path / "launch.json", registration)
     run.log(f"WP-15 independent queue registered for {registration['goal']:,} positions")
+
+    def wait_for_command(revision):
+        for _ in range(ADMISSION_INTERVAL):
+            sleep(1)
+            if controls.read()["revision"] != revision:
+                break
+
     while True:
-        settings = Settings().read()
+        settings = controls.read()
+        control = {"control_supported": True, "control_revision": settings["revision"],
+                   "control_intent": settings["intent"]}
         if settings["intent"] != "run":
-            progress.write(force=True, state=settings["intent"], dataset="Checkpoint retained",
-                           control_supported=True, control_revision=settings["revision"], error=None)
-            sleep(3)
+            progress.write(state=settings["intent"], dataset="Checkpoint retained", error=None, **control)
+            sleep(1)
             continue
         day = unfinished_game()
         if day is not None:
@@ -330,20 +340,20 @@ def queue(config, campaign_id, snapshot, run, progress):
                 if archive_finished_round(day, run):
                     continue
             progress.write(force=True, state="waiting", dataset=f"Game {day['round']} compute blackout",
-                           error="Waiting for the verified public result and final accuracy report")
-            sleep(ADMISSION_INTERVAL)
+                           error="Waiting for the verified public result and final accuracy report", **control)
+            wait_for_command(settings["revision"])
             continue
         try:
             ScaleWindow(config).check(180)
         except HeavyWindowClosed as error:
-            progress.write(force=True, state="waiting", dataset="Game-day cutoff", error=str(error))
-            sleep(ADMISSION_INTERVAL)
+            progress.write(force=True, state="waiting", dataset="Game-day cutoff", error=str(error), **control)
+            wait_for_command(settings["revision"])
             continue
-        progress.write(force=True, state="dispatched", dataset="Independent extraction and training worker", error=None)
+        progress.write(force=True, state="dispatched", dataset="Independent extraction and training worker", error=None, **control)
         code = subprocess.run([sys.executable, "-B", __file__, "--worker-pin", snapshot], cwd=ROOT).returncode
         if code == RUN_AGAIN:
             run.log("The worker exited at a checkpoint")
-            sleep(3 if Settings().read()["intent"] != "run" else ADMISSION_INTERVAL)
+            sleep(1)
             continue
         if code not in (0, GATE_HALT):
             raise RuntimeError(f"WP-15 worker exited with code {code}; inspect its saved run record")

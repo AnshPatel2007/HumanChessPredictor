@@ -932,6 +932,17 @@ Analysis Studio
   removal, light theme, and phone width. Windows Task Scheduler
   starts the Studio at logon.
 
+- 2026-12-03 14:01 CST. The active WP-15 worker had started before the
+  controls shipped. It continued extraction after the operator's saved
+  Safe Stop request at 13:42 CST. Verified the active deep-engine
+  feature checkpoint against the frozen input manifest and stopped the
+  identified legacy queue and worker. The verified classical prefix
+  reached 22,100 positions. The handoff receipt is under
+  `data/v4/training_control/`. The replacement queue honors the stored
+  stop intent and leaves feature extraction idle until Start. The
+  dashboard now shows Pausing or Stopping until the worker exits and
+  retains the saved progress while idle.
+
 - 2026-12-03 10:34 CST WP-15. The worker stopped on ValueError. See `data/v4/runs/v4_scale_population/20261203T163456_888597Z` for the error and retained resume state. <!-- wp15-7fbfa45141d3a7ac -->
 
 - 2026-12-03 10:34 CST WP-15. The queue stopped on RuntimeError. See `data/v4/runs/v4_scale_population/20261203T140454_482955Z` for the error and retained resume state. <!-- wp15-78a907a1b22857e4 -->

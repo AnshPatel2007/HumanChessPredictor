@@ -146,9 +146,32 @@ class Console:
         worker = next((row for row in current if row[1]["config"].get("mode") == "worker"), None)
         queue = next((row for row in current if row[1]["config"].get("mode") == "queue"), None)
         last_worker = next((row for row in rows if row[1]["config"].get("mode") == "worker"), None)
-        selected = worker or (queue if queue and queue[2].get("state") != "dispatched" else last_worker) or queue or (rows[0] if rows else None)
-        task = selected[2].copy() if selected else {}
         settings = self.settings.read()
+        intent = settings["intent"]
+        holding = intent != "run"
+        coordinator_state = queue[2].get("state") if queue else None
+        dispatching = coordinator_state == "dispatched"
+        selected = worker or (last_worker if holding or dispatching else queue) or queue or (rows[0] if rows else None)
+        task = selected[2].copy() if selected else {}
+        pending = None
+        if holding:
+            if worker or dispatching:
+                task["state"] = "pausing" if intent == "paused" else "stopping"
+                pending = "checkpoint"
+                if worker and not worker[2].get("control_supported"):
+                    pending = "handoff"
+            else:
+                saved = task.get("checkpointed")
+                if saved is not None:
+                    task["processed"] = saved
+                task.update(state=intent, pid=None, positions_per_s=None, eta_s=None, pacing_wait=False, error=None)
+        elif worker and worker[2].get("control_supported") and worker[2].get("control_intent") in {"paused", "stopped"}:
+            task["state"], pending = "resuming", "dispatch"
+        elif worker and settings["revision"] and worker[2].get("control_revision") != settings["revision"]:
+            pending = "apply" if worker[2].get("control_supported") else "handoff"
+        elif not worker and (dispatching or coordinator_state in {"paused", "stopped"}):
+            task.update(state="starting", pid=None, positions_per_s=None, eta_s=None, error=None)
+            pending = "dispatch"
         terminal = next((row[2]["state"] for row in rows if row[1]["config"].get("mode") == "queue"
                          and row[2].get("state") in {"complete", "gate review"}), None)
         stage = self.milestones((50_000, 100_000, 200_000))
@@ -159,16 +182,11 @@ class Console:
         logs = tail(selected[0] / "run.log")[-125:] if selected else []
         errors = [{"stage": item[2].get("stage"), "message": item[2]["error"]} for item in rows[:8]
                   if item[2].get("error") and item[2].get("state") == "failed"]
-        if worker and settings["revision"] and worker[2].get("control_revision") != settings["revision"]:
-            pending = "checkpoint" if worker[2].get("control_supported") else "handoff"
-        else:
-            pending = None
-        if not worker and queue and settings["intent"] != "run" and task.get("state") in {"waiting", "dispatched"}:
-            task.update(state=settings["intent"], stage="Checkpoint retained", positions_per_s=None, eta_s=None)
         blocked = scaling.unfinished_game()
         deadline = guard.stop_deadline()
         return {"task": task, "worker_active": bool(worker), "queue_active": bool(queue), "pending": pending,
                 "terminal": terminal, "stage": stage, "settings": settings, "profiles": PROFILES, "errors": errors,
+                "applied_mode": worker[2].get("applied_mode") if worker else None,
                 "automatic_dispatch": bool(queue), "blackout_round": blocked["round"] if blocked else None,
                 "deadline": deadline.isoformat() if deadline else None, "data_time": datetime.now(timezone.utc).isoformat(),
                 "hardware": self.hardware.snapshot(), "metrics": self.model_history(worker or last_worker), "logs": logs}

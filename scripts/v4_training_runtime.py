@@ -26,6 +26,7 @@ class WorkControl:
             value = self.settings.read()
             if self.last is None or value["revision"] != self.last["revision"]:
                 self.progress.write(force=True, control_supported=True, control_revision=value["revision"],
+                                    control_intent=value["intent"],
                                     applied_mode=value["mode"], cpu_workers=value["cpu_workers"],
                                     gpu_duty=value["gpu_duty"], position_rate_limit=value["position_rate"])
             if self.last is not None and value["position_rate"] != self.last["position_rate"]:

@@ -1,7 +1,7 @@
 import json
 import os
-from threading import Lock, Thread
-from time import sleep
+from threading import Event, Lock, Thread
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -10,7 +10,8 @@ import pytest
 import torch
 
 from cp4.common.io import atomic_write_json
-from cp4.features import extract
+from cp4.features import engine, extract
+from cp4.features.runtime import Progress
 from cp4.train import loop
 from scripts import v4_training_console as console_module
 from scripts.v4_training_console import Console, serve
@@ -221,3 +222,137 @@ def test_start_dispatches_the_existing_wp15_launcher_once(tmp_path, monkeypatch)
     app.update({"revision": 0, "action": "start"})
     app.update({"revision": 1, "action": "start"})
     assert len(launches) == 1 and launches[0][-1].endswith("v4_scale_population.py")
+import chess
+from math import log
+
+
+def test_status_waits_for_worker_exit_even_after_the_worker_reads_pause(tmp_path):
+    queue = tmp_path / "runs/v4_scale_population/20261203T090000Z"
+    worker = tmp_path / "runs/v4_scale_population/20261203T100000Z"
+    atomic_write_json(queue / "run.json", {"config": {"mode": "queue"}})
+    atomic_write_json(queue / "status.json", {"pid": 1, "state": "dispatched"})
+    atomic_write_json(worker / "run.json", {"config": {"mode": "worker"}})
+    atomic_write_json(worker / "status.json", {"pid": 2, "state": "paused", "processed": 800, "checkpointed": 700,
+                                               "control_supported": True, "control_intent": "paused", "control_revision": 1})
+    settings = Settings(tmp_path / "controls")
+    settings.update({"revision": 0, "action": "pause"})
+    pids = {1, 2}
+    telemetry = type("MemoryTelemetry", (), {"snapshot": lambda _: {}})()
+    console = Console(tmp_path, settings=settings, hardware=telemetry, health=lambda pid: pid in pids)
+
+    status = console.status()
+    assert status["task"]["state"] == "pausing" and status["pending"] == "checkpoint"
+    pids.remove(2)
+    assert console.status()["task"]["state"] == "pausing"
+    atomic_write_json(queue / "status.json", {"pid": 1, "state": "paused", "control_revision": 1})
+    status = console.status()
+    assert status["task"]["state"] == "paused" and not status["worker_active"]
+    assert status["task"]["pid"] is None and status["task"]["processed"] == 700
+    console.update({"revision": 1, "action": "resume"})
+    assert console.status()["task"]["state"] == "starting"
+
+
+def test_console_pauses_real_stockfish_work_and_resumes_the_feature_part(tmp_path, monkeypatch):
+    try:
+        binary, search_settings = extract.engine_configuration()
+    except (OSError, ValueError):
+        pytest.skip("The local Stockfish research assets are unavailable")
+    if not binary.is_file():
+        pytest.skip("The local Stockfish binary is unavailable")
+    search_settings = {**search_settings, "threads": 1, "hash_mb": 16}
+    recipe = {"root_nodes": 900, "root_multipv": 3, "candidate_nodes": 400}
+    spec = extract.feature_spec({}, binary, search_settings, recipe, "engine_union")
+    monkeypatch.setattr(extract, "FEATURES", tmp_path / "features")
+    records, policies = [], []
+    board = chess.Board()
+    for move in ["e2e4", "e7e5", "g1f3", "b8c6"]:
+        moves = sorted(occurrence.uci() for occurrence in board.legal_moves)
+        name = str(len(records))
+        records.append({"pos_id": name, "history": [m.uci() for m in board.move_stack],
+                        "white_elo": 2700, "black_elo": 2700, "format": "classical"})
+        policies.append({"pos_id": name, "moves": moves, "logp": [-log(len(moves))] * len(moves),
+                         "wdl": [.3, .4, .3]})
+        board.push_uci(move)
+
+    queue = tmp_path / "runs/v4_scale_population/20261203T090000Z"
+    worker = tmp_path / "runs/v4_scale_population/20261203T100000Z"
+    atomic_write_json(queue / "run.json", {"config": {"mode": "queue"}})
+    atomic_write_json(worker / "run.json", {"config": {"mode": "worker"}})
+    atomic_write_json(queue / "status.json", {"pid": 1, "state": "dispatched"})
+    settings = Settings(tmp_path / "controls")
+    settings.update({"revision": 0, "mode": "custom", "cpu_workers": 1, "gpu_duty": 100, "position_rate": 1})
+    finished = Event()
+    launched = Event()
+    positions = []
+    errors = []
+
+    class Job(Silent):
+        path = worker
+
+        def artifact(self, *_args, **_kwargs):
+            pass
+
+    class ManagedWindow:
+        deadline = None
+
+        def __init__(self, control):
+            self.control = control
+
+        def check(self, _reserve=0):
+            self.control.check()
+
+    native = engine.Worker
+
+    class ObservedWorker(native):
+        def analyze(self, row, *args):
+            positions.append(row["pos_id"])
+            launched.set()
+            return super().analyze(row, *args)
+
+    monkeypatch.setattr(engine, "Worker", ObservedWorker)
+
+    def extract_job():
+        run = Job()
+        progress = Progress(run, "Engine extraction")
+        control = WorkControl(settings, progress)
+        window = ManagedWindow(control)
+        try:
+            with controlled_runtime(control, window), engine.workers(1, binary, search_settings) as pool:
+                extract.analyze(records, policies, "controlled-fixture", spec, search_settings, pool, window, progress, run)
+        except OperatorHold as error:
+            progress.write(force=True, state=error.intent)
+            atomic_write_json(queue / "status.json", {"pid": 1, "state": error.intent})
+        except Exception as error:
+            errors.append(error)
+        finally:
+            finished.set()
+
+    telemetry = type("MemoryTelemetry", (), {"snapshot": lambda _: {}})()
+    console = Console(tmp_path, settings=settings, hardware=telemetry,
+                      health=lambda pid: pid == 1 or pid == os.getpid() and not finished.is_set())
+    job = Thread(target=extract_job, daemon=True)
+    job.start()
+    try:
+        assert launched.wait(10)
+        console.update({"revision": 1, "action": "pause"})
+        assert finished.wait(8)
+        assert not errors and positions == ["0"]
+        status = console.status()
+        assert status["task"]["state"] == "paused" and status["task"]["checkpointed"] == 1
+        group = extract.group_path(spec, "controlled-fixture")
+        assert (group / "control_parts/part_0000000.done").is_file()
+        console.update({"revision": 2, "mode": "maximum"})
+        console.update({"revision": 3, "action": "resume"})
+        finished.clear()
+        atomic_write_json(queue / "status.json", {"pid": 1, "state": "dispatched"})
+        start = monotonic()
+        resumed = Thread(target=extract_job, daemon=True)
+        resumed.start()
+        resumed.join(12)
+        assert finished.is_set() and not errors and monotonic() - start < 12
+        assert positions == ["0", "1", "2", "3"]
+        validated = extract.read_feature_group(group, spec, records)
+        assert len(validated) == len(records)
+        assert not any(row["failed"] for row in validated)
+    finally:
+        job.join(10)

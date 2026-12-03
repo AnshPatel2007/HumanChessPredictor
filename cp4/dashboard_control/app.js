@@ -140,19 +140,25 @@ function render(data) {
   text("remaining", count(remaining));
   text("eta-label", task.cohort ? "Budget ETA" : "Task ETA");
   text("eta", duration(task.cohort && task.positions_per_s > 0 ? remaining / task.positions_per_s : task.eta_s));
-  text("applied-mode", settings.mode[0].toUpperCase() + settings.mode.slice(1));
-  const legacy = data.worker_active && !task.control_supported;
-  const operating = data.pending === "handoff" ? "Saved · next worker handoff" :
-    data.pending === "checkpoint" ? "Saved · waiting for a work boundary" :
-    legacy ? "Changes take effect at the next scheduled handoff" :
-    task.control_supported ? "Settings synchronized with the worker" : "Saved for the next worker";
+  const appliedMode = data.applied_mode || (data.worker_active ? null : settings.mode);
+  text("applied-mode", appliedMode ? appliedMode[0].toUpperCase() + appliedMode.slice(1) : "Unconfirmed");
+  const operating = {
+    handoff: "This worker needs a checkpoint handoff",
+    checkpoint: "Waiting for the worker to save and exit",
+    apply: "Waiting for the worker to apply the new settings",
+    dispatch: "Waiting for the resumable worker to start",
+  }[data.pending] || (data.worker_active ? "Settings synchronized with the worker" : "Settings saved for the next worker");
   text("applied", operating);
-  if (legacy && settings.revision > 0) notice("The running worker will finish its scheduled window. The new settings are saved for the next worker.");
+  if (data.pending === "handoff") notice("The active worker predates these controls. The request needs a verified checkpoint handoff.");
+  else if (data.pending === "checkpoint") notice(state === "pausing" ? "Pausing · finishing and saving the current work." : "Stopping · finishing and saving the current work.");
+  else if (state === "paused" || state === "stopped") notice(`${state === "paused" ? "Paused" : "Stopped"} · no training worker is active. The checkpoint is retained.`);
+  else if (data.pending === "dispatch") notice("Starting the worker from the latest verified checkpoint.");
   else if (cleanNotice) notice(cleanNotice);
   else notice("");
-  for (const [id, show] of Object.entries({start: settings.intent === "stopped" || (!data.queue_active && !data.worker_active),
-    pause: settings.intent === "run" && (data.queue_active || data.worker_active), resume: settings.intent === "paused",
-    stop: settings.intent !== "stopped" && (data.queue_active || data.worker_active)})) {
+  const idle = !data.queue_active && !data.worker_active;
+  for (const [id, show] of Object.entries({start: state === "stopped" || (idle && state !== "paused"),
+    pause: settings.intent === "run" && !idle, resume: state === "paused",
+    stop: settings.intent !== "stopped" && !idle})) {
     el(id).hidden = !show;
     el(id).disabled = writing || Boolean(data.terminal);
   }
@@ -184,6 +190,7 @@ async function readStatus() {
   } catch (error) {
     text("connection", "Disconnected");
     el("connection-dot").classList.remove("online");
+    for (const control of document.querySelectorAll("[data-action], #apply")) control.disabled = true;
     notice(error.message);
   }
 }
@@ -192,7 +199,9 @@ async function write(changes) {
   if (!snapshot || writing) return;
   writing = true;
   el("apply").disabled = true;
+  for (const control of document.querySelectorAll("[data-action]")) control.disabled = true;
   cleanNotice = "";
+  notice("Sending the request to WP-15…");
   try {
     const response = await fetch("/api/control", {method: "POST",
       headers: {"Content-Type": "application/json", "X-Training-Control": snapshot.control_token},
@@ -200,9 +209,7 @@ async function write(changes) {
     const result = await response.json();
     if (!response.ok) throw Error(result.error || "The request failed");
     dirty = false;
-    cleanNotice = changes.action === "stop" ? "Safe stop requested. The worker saves its checkpoint before it exits." :
-      changes.action === "pause" ? "Pause requested. The worker will checkpoint before it exits." :
-      changes.action ? "Training requested. The compute window and research gates still apply." : "Performance settings saved.";
+    cleanNotice = changes.action ? "" : "Performance settings saved.";
   } catch (error) {
     cleanNotice = error.message;
   } finally {
