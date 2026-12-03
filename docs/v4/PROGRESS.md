@@ -909,6 +909,29 @@ Training console
   data. The CPU package sensor was unavailable in Windows. The CPU test
   suite passed 74 tests and left the two CUDA checks for off-hours workers.
 
+Analysis Studio
+
+- 2026-12-03. Added `http://127.0.0.1:8769/` for the interactive live
+  and sandbox workspace. The supervised live journal and verified
+  strict reports supply recorded forecasts and accuracy. Sandbox
+  requests use the actual frozen V1 and DSC policy and the pinned
+  Stockfish binary. Legal move history and request identity bind each
+  result to its position. Variations and annotations are stored in
+  the browser and PGN export retains alternative lines and comments.
+- The Studio uses one Stockfish thread. It runs the human policy in a
+  short-lived process and admits optional CUDA use only with verified
+  availability outside the protected compute window. GPU resources
+  release on process exit. The existing V3 watcher, championship
+  dashboard and WP-15 console retain their ports and processes.
+- Verified Game 8 replay displayed the recorded V1 forecast Bd5 at
+  45.1%, Stockfish Bb5, the observed move Bg8, and the strict 6/21
+  accuracy record. A separate real sandbox test returned V1 and
+  Stockfish analysis after 1.d4 e5. Browser validation covered
+  legal clicks and drags, alternate branches, redo, left and right
+  annotations, overlay toggles, flips, PGN export, stale result
+  removal, light theme, and phone width. Windows Task Scheduler
+  starts the Studio at logon.
+
 - 2026-12-03 10:34 CST WP-15. The worker stopped on ValueError. See `data/v4/runs/v4_scale_population/20261203T163456_888597Z` for the error and retained resume state. <!-- wp15-7fbfa45141d3a7ac -->
 
 - 2026-12-03 10:34 CST WP-15. The queue stopped on RuntimeError. See `data/v4/runs/v4_scale_population/20261203T140454_482955Z` for the error and retained resume state. <!-- wp15-78a907a1b22857e4 -->

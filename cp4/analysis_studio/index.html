@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#121820">
+  <title>Analysis Studio · ChessPredictor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell masthead">
+      <a class="brand" href="/" aria-label="ChessPredictor Analysis Studio"><span class="brand-icon" aria-hidden="true">♞</span> ChessPredictor</a>
+      <nav aria-label="Workspaces"><a class="selected" href="#workspace" aria-current="page">Analysis</a><a href="http://127.0.0.1:8768/">Training</a></nav>
+      <div class="top-actions">
+        <button type="button" id="theme" class="icon" title="Switch color theme" aria-label="Switch color theme">☼</button>
+        <button type="button" id="open-settings" class="quiet"><span aria-hidden="true">⚙</span> Settings</button>
+      </div>
+    </div>
+  </header>
+  <main class="shell" id="workspace">
+    <div class="page-heading">
+      <div><div class="event-line"><span id="feed-state" class="badge neutral">Connecting</span><span id="event-label">World Championship</span></div><h1>Analysis Studio</h1></div>
+      <div class="page-actions">
+        <div class="segmented" role="group" aria-label="Analysis mode">
+          <button id="mode-live" aria-pressed="true">Live game</button><button id="mode-sandbox" aria-pressed="false">Sandbox</button>
+        </div>
+        <button id="open-file" class="quiet" title="Import or export PGN and FEN">PGN / FEN</button>
+      </div>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div class="workspace-grid">
+      <section class="board-area" aria-label="Interactive chessboard">
+        <div id="board-frame" class="board-frame">
+          <div id="player-top" class="player"></div>
+          <div class="playing-field">
+            <div class="side-column"><span class="side-title">W/D/L</span><div class="wdl-bar" id="wdl-bar" aria-label="White win, draw and Black win probabilities"></div><span id="wdl-name" class="side-source">—</span></div>
+            <div class="board-wrap" id="board-wrap">
+              <div class="board" id="board" role="group" aria-label="Chess position. Use arrow keys to focus a square and Enter to select or move."></div>
+              <canvas id="arrows" aria-hidden="true"></canvas>
+            </div>
+            <div class="side-column"><span class="side-title">Eval</span><div class="eval-bar" id="eval-bar" aria-label="Engine evaluation"><div id="eval-white"></div><span id="eval-marker"></span><output id="eval-value">—</output></div><span class="side-source">Stockfish</span></div>
+          </div>
+          <div id="player-bottom" class="player"></div>
+          <p id="outcome-summary" class="outcome-summary"></p>
+          <div class="board-toolbar">
+            <div class="navigation" aria-label="Move navigation">
+              <button class="icon" id="first" title="First position (Home)" aria-label="First position">⏮</button>
+              <button class="icon" id="prev" title="Previous position or undo (Left arrow)" aria-label="Previous position or undo">‹</button>
+              <button class="icon" id="next" title="Next position or redo (Right arrow)" aria-label="Next position or redo">›</button>
+              <button class="icon" id="last" title="Latest position (End)" aria-label="Latest position">⏭</button>
+            </div>
+            <span id="board-position" class="position-label">Position loading</span>
+            <div class="navigation" aria-label="Board tools">
+              <button class="icon" id="reset" title="Reset to analysis starting position (R)" aria-label="Reset position">⟲</button>
+              <button class="icon" id="flip" title="Flip board (F)" aria-label="Flip board">⇅</button>
+              <button class="icon" id="fullscreen" title="Fullscreen board" aria-label="Fullscreen board">⛶</button>
+            </div>
+          </div>
+          <div class="layers" aria-label="Board overlays">
+            <label class="model-key"><input type="checkbox" id="layer-model" checked><i></i> Model</label>
+            <label class="engine-key"><input type="checkbox" id="layer-engine" checked><i></i> Engine</label>
+            <label class="last-key"><input type="checkbox" id="layer-last" checked><i></i> Last move</label>
+            <label class="annotation-key"><input type="checkbox" id="layer-notes" checked><i></i> Notes</label>
+            <button class="quiet note-switch" id="annotation" aria-pressed="false" title="Draw with left mouse or touch (A)">Annotate</button>
+          </div>
+          <div class="annotation-tools" id="annotation-tools" hidden>
+            <span>Draw arrows or mark squares</span>
+            <div id="colors" aria-label="Annotation color"></div>
+            <button id="clear-notes" class="quiet">Clear notes</button>
+          </div>
+        </div>
+        <section class="panel graph-panel" aria-labelledby="graph-title">
+          <div class="panel-heading"><h2 id="graph-title">Evaluation history</h2><span id="graph-caption">White perspective · click to navigate</span></div>
+          <canvas id="graph" aria-label="Stockfish evaluation over the selected continuation" role="img" tabindex="0"></canvas>
+          <p id="graph-empty" class="empty" hidden>No engine evaluations recorded along this line.</p>
+        </section>
+      </section>
+      <aside class="analysis-rail" aria-label="Predictions and moves">
+        <section class="panel forecast-panel" aria-labelledby="forecast-title">
+          <header class="panel-heading"><div><h2 id="forecast-title">Next move</h2><p id="analysis-context">Loading the selected position…</p></div><button class="quiet" id="analyze-now" hidden>Analyze</button></header>
+          <p id="analysis-progress" class="analysis-progress" aria-live="polite" hidden></p>
+          <div class="picks">
+            <article class="pick model-pick"><span class="pick-label"><i></i> Model predicts</span><strong id="model-san">—</strong><span class="pick-detail" id="model-pct">Awaiting forecast</span></article>
+            <article class="pick engine-pick"><span class="pick-label"><i></i> Engine recommends</span><strong id="engine-san">—</strong><span class="pick-detail" id="engine-cp">Awaiting evaluation</span></article>
+          </div>
+          <div id="contrast" class="comparison" hidden></div>
+          <div class="table-label"><span id="rank-label">Ranked predictions</span><span>Probability</span><span>Eval</span></div>
+          <div id="predictions" class="predictions"></div>
+          <p class="empty" id="predictions-empty">No forecast for the selected position.</p>
+        </section>
+        <section class="panel continuation-panel" aria-labelledby="continuations-title">
+          <header class="panel-heading"><h2 id="continuations-title">Engine continuations</h2><span id="engine-depth"></span></header>
+          <div id="continuations"></div>
+          <p class="empty" id="continuations-empty">No line available for this position.</p>
+        </section>
+        <section class="panel moves-panel" aria-label="Move history and accuracy">
+          <header class="panel-heading"><div class="segmented tabs" role="group" aria-label="Game details"><button id="tab-moves" aria-pressed="true">Moves</button><button id="tab-accuracy" aria-pressed="false">Accuracy</button></div><button id="shortcuts" class="icon" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button></header>
+          <div id="move-tree" class="move-tree"></div>
+          <div id="accuracy" class="accuracy" hidden></div>
+        </section>
+      </aside>
+    </div>
+    <footer><span>Local spectator analysis</span><a href="http://127.0.0.1:8767/">Championship status</a></footer>
+  </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog" class="dialog-header"><h2 id="settings-title">Analysis settings</h2><button class="icon" aria-label="Close settings">×</button></form>
+    <div class="setting-grid">
+      <label>Move prediction<select id="policy"><option value="v1">V1 · Personalized</option><option value="dsc">DSC · Human policy</option></select></label>
+      <label>Suggestions<select id="suggestions"><option>3</option><option selected>5</option><option>8</option></select></label>
+      <label>Sandbox search<select id="budget"><option value="10000">Quick · 10k nodes</option><option value="50000" selected>Standard · 50k nodes</option><option value="160000">Deep · 160k nodes</option></select></label>
+      <label>Engine lines<select id="line-count"><option>1</option><option selected>3</option><option>5</option></select></label>
+      <label>White forecast profile<select id="white-profile"><option value="gukesh">Gukesh</option><option value="sindarov">Sindarov</option></select></label>
+      <label>Black forecast profile<select id="black-profile"><option value="sindarov">Sindarov</option><option value="gukesh">Gukesh</option></select></label>
+      <label>Board palette<select id="palette"><option value="walnut">Walnut</option><option value="slate">Slate</option><option value="sage">Sage</option></select></label>
+      <label>Board size<input type="range" id="board-size" min="65" max="100" value="100"></label>
+    </div>
+    <div class="settings-checks"><label><input type="checkbox" id="auto-analyze" checked> Analyze experimental moves automatically</label><label><input type="checkbox" id="human-model" checked> Run the human-move model in Sandbox</label><label><input type="checkbox" id="coordinates" checked> Show board coordinates</label></div>
+  </dialog>
+  <dialog id="file-dialog" aria-labelledby="file-title">
+    <form method="dialog" class="dialog-header"><h2 id="file-title">PGN / FEN</h2><button class="icon" aria-label="Close position files">×</button></form>
+    <label class="type-field">Format <select id="file-kind"><option value="pgn">PGN game and variations</option><option value="fen">FEN position</option></select></label>
+    <textarea id="file-text" rows="7" aria-label="PGN or FEN" placeholder="Paste a game or position"></textarea>
+    <label class="upload">Open a PGN or FEN file <input type="file" id="file-input" accept=".pgn,.fen,.txt"></label>
+    <div class="dialog-actions"><button id="import" class="primary">Import to Sandbox</button><button id="export" class="quiet">Export</button><button id="copy" class="quiet">Copy</button></div>
+    <p id="file-error" role="status"></p>
+  </dialog>
+  <dialog id="promotion-dialog" aria-labelledby="promote-title">
+    <form method="dialog" class="dialog-header"><h2 id="promote-title">Promote pawn</h2><button class="icon" aria-label="Cancel promotion">×</button></form>
+    <div id="promotion-pieces" class="promotion-pieces"></div>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <form method="dialog" class="dialog-header"><h2 id="help-title">Keyboard and board controls</h2><button class="icon" aria-label="Close shortcuts">×</button></form>
+    <dl class="shortcuts"><dt>← / →</dt><dd>Navigate positions. On the board, arrows focus squares.</dd><dt>Home / End</dt><dd>First or latest position</dd><dt>Ctrl Z / Y</dt><dd>Undo or redo a branch move</dd><dt>F</dt><dd>Flip board</dd><dt>R</dt><dd>Reset position</dd><dt>A</dt><dd>Toggle left-button annotations</dd><dt>Right-click or drag</dt><dd>Highlight a square or draw an arrow</dd><dt>L / S</dt><dd>Live game or Sandbox</dd><dt>?</dt><dd>Show shortcuts</dd></dl>
+  </dialog>
+</body>
+</html>
