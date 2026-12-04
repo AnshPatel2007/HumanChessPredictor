@@ -26,11 +26,13 @@ from scripts.v4_training_settings import OperatorHold, Settings
 
 PLAN = CONFIGS / "wp15_scale.json"
 BUDGET = CONFIGS / "engine_wp15.json"
+MIXED_PLAN = CONFIGS / "wp15_mixed_budget.json"
 BASE = DATA / "wp15"
 ADMISSION_INTERVAL = 120
 RUN_AGAIN = 75
 GATE_HALT = 3
 PRE_CONTROL_LAUNCHER = "d73fb30c47957f2469d70245e469c38b2f8fb8d63fa53763ff6765c3742b3689"
+PRE_MIXED_LAUNCHER = "38db7d05f6606f1b175c3adc26fc4c31f4d091faa0a5c1057182fe6a306ea8e0"
 CST = ZoneInfo("America/Chicago")
 
 
@@ -50,7 +52,7 @@ def committed(path):
     return json.loads(saved)
 
 
-def pin(*, previous=False):
+def pin(*, launcher_sha256=None):
     paths = sorted((ROOT / "cp4").rglob("*.py"))
     paths += [Path(__file__).resolve(), ROOT / "scripts/v4_fetch_round.py", ROOT / "tests/cp4/test_wp15.py",
               ROOT / "tests/cp4/test_population.py",
@@ -58,7 +60,11 @@ def pin(*, previous=False):
               CONFIGS / "pilot_engine_budget_v1.json", CONFIGS / "engine_budget.json", PLAN, BUDGET]
     launcher = Path(__file__).resolve()
     return sha256_obj({path.relative_to(ROOT).as_posix():
-                       PRE_CONTROL_LAUNCHER if previous and path == launcher else sha256_file(path) for path in paths})
+                       launcher_sha256 if launcher_sha256 and path == launcher else sha256_file(path) for path in paths})
+
+
+def compatible_pins():
+    return {pin(), pin(launcher_sha256=PRE_CONTROL_LAUNCHER), pin(launcher_sha256=PRE_MIXED_LAUNCHER)}
 
 
 def pinned_campaign(campaign_id):
@@ -66,7 +72,7 @@ def pinned_campaign(campaign_id):
     if not receipt.exists():
         return pin()
     snapshot = read(receipt)["pin"]
-    if snapshot not in {pin(), pin(previous=True)}:
+    if snapshot not in compatible_pins():
         raise ValueError("This campaign's verified training inputs have changed")
     return snapshot
 
@@ -219,8 +225,49 @@ def estimate_features(config, positions, previous):
             for arm, rate in config["positions_per_second"].items()}
 
 
+def mixed_study(plan, config, campaign_id, snapshot, runtime_sha, window, progress, run):
+    from scripts import v4_wp15_mixed
+
+    deep, total = plan["deep_positions"], plan["total_positions"]
+    if (type(deep) is not int or not 0 < deep < total or total != config["stages"][0]
+            or plan["classification"] != "inspected development" or plan["validation_budget"] != "medium"):
+        raise ValueError("The mixed-budget plan must stop at the first stage and use open medium-budget evaluation")
+    source = Path(v4_wp15_mixed.__file__).relative_to(ROOT).as_posix()
+    committed_source = subprocess.check_output(["git", "rev-parse", f"HEAD:{source}"], cwd=ROOT).strip()
+    working_source = subprocess.check_output(["git", "hash-object", source], cwd=ROOT).strip()
+    if working_source != committed_source:
+        raise ValueError("Commit the mixed-budget implementation before feature access")
+    study_id = sha256_obj([campaign_id, plan])
+    directory = BASE / f"mixed-{study_id[:12]}" / f"stage_{total:06d}"
+    report_path = directory / "report.json"
+    study_pin = sha256_obj([snapshot, runtime_sha, working_source.decode(), plan])
+    admission = directory / "admission.json"
+    provenance = {"code_and_input_pin": study_pin, "original_campaign": campaign_id, "plan": plan}
+    if admission.exists() and read(admission) != provenance:
+        raise ValueError("Mixed-budget training inputs changed after admission")
+    if not admission.exists():
+        disk_floor(config, extra=8 * 2**30)
+        atomic_write_json(admission, provenance)
+    if not report_path.exists():
+        progress.write(force=True, stage="WP-15 mixed-budget study", dataset=f"{deep:,} deep + {total - deep:,} medium",
+                       total=total, processed=deep, checkpointed=deep)
+        report = v4_wp15_mixed.experiment(directory, plan, config, window, progress, run)
+        atomic_write_json(report_path, {**report, **provenance})
+    report = read(report_path)
+    if report["code_and_input_pin"] != study_pin:
+        raise ValueError("Saved mixed-budget report belongs to different inputs")
+    run.artifact(report_path)
+    anchor(report, report_path, study_pin, study_id, run)
+    progress_entry(study_id, f"Completed the exploratory {deep:,}-deep plus {total - deep:,}-medium study. "
+                   f"Result `{report['gate']}` in `{report_path.relative_to(ROOT).as_posix()}`. "
+                   "The formal G2 decision is still pending.")
+    progress.write(force=True, stage="WP-15 mixed-budget evaluation saved",
+                   dataset="50,000 unique positions · review", total=total, processed=total, checkpointed=total)
+    return GATE_HALT
+
+
 def worker(config, budget, campaign_id, snapshot, gain, run, progress):
-    if snapshot not in {pin(), pin(previous=True)}:
+    if snapshot not in compatible_pins():
         raise ValueError("Queued feature, training or manifest inputs changed. The saved checkpoints were retained.")
     control = WorkControl(Settings(), progress)
     control.read()
@@ -266,6 +313,8 @@ def worker(config, budget, campaign_id, snapshot, gain, run, progress):
         if read(managed) != {"status": "passed", "pin": snapshot, "runtime_sha256": runtime_sha, "torch": str(torch.__version__)}:
             raise ValueError("Managed CUDA reproducibility receipt differs from the campaign")
         run.artifact(managed)
+        if MIXED_PLAN.exists():
+            return mixed_study(committed(MIXED_PLAN), config, campaign_id, snapshot, runtime_sha, window, progress, run)
         for i, n in enumerate(config["stages"]):
             window.check(150)
             following = config["stages"][i + 1] if i + 1 < len(config["stages"]) else None

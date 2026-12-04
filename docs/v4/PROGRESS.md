@@ -1047,3 +1047,15 @@ Analysis Studio
 - 2026-12-03 10:34 CST WP-15. The queue stopped on RuntimeError. See `data/v4/runs/v4_scale_population/20261203T140454_482955Z` for the error and retained resume state. <!-- wp15-78a907a1b22857e4 -->
 
 - 2026-12-03 10:38 CST. Game 8 completed 1/2-1/2. 6/21 strict Top-1. See `data/v4/reports/v3_live_round08.json`. V4 admission released.
+
+- 2026-12-04. The dashboard paused the original deep worker at 36,848
+  saved positions. The requested exploratory extension uses the first
+  36,700 verified deep positions and 13,300 medium positions from the
+  same frozen classical prefix. The extra 148 deep rows remain saved.
+  The exact split is recorded in `configs/v4/wp15_mixed_budget.json`.
+  The queue resumes with medium feature reproducibility, then extracts
+  the tail and medium features for the open evaluation sets. Compare both
+  cohorts with the same MLP and Set Transformer settings, three seeds,
+  and identical evaluation positions. Review the paired Top-1 and log-loss
+  changes at 50,000. The separate report is inspected development evidence
+  and the formal G2 decision remains pending. The independent sets stay sealed.
