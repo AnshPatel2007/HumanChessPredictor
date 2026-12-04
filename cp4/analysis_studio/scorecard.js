@@ -59,7 +59,7 @@ export function renderScorecard(container, live, navigate) {
   const report = live?.scorecard;
   if (!live || !report?.records?.length) {
     container.replaceChildren(element("p", live ? "Accuracy appears as eligible forecasts are revealed." :
-      "Switch to Live game to see scored forecasts.", "empty"));
+      "Open Game review to see scored championship forecasts.", "empty"));
     return;
   }
 

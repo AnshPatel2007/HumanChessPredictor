@@ -1,5 +1,4 @@
 const FILES = "abcdefgh";
-const GLYPHS = {k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
 const PIECES = {k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn"};
 
 export const COLORS = {rose: "#ed86be", gold: "#eebc68", cyan: "#62cbf1", green: "#a9d574", lilac: "#ae9cf8"};
@@ -12,7 +11,11 @@ export function pieceElement(code) {
   const element = document.createElement("span");
   element.className = "piece" + (code === code.toUpperCase() ? " white" : "");
   element.setAttribute("aria-hidden", "true");
-  element.textContent = GLYPHS[code.toLowerCase()];
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const shape = document.createElementNS(svg.namespaceURI, "use");
+  shape.setAttribute("href", "/pieces.svg#" + code);
+  svg.append(shape);
+  element.append(svg);
   return element;
 }
 
@@ -309,8 +312,8 @@ export class Board {
         this.arrow(ctx, size, move, "#529dd2", shared ? -.13 : 0, false, .65, .6);
       }
     }
-    if (layers.model && model) this.arrow(ctx, size, model, "#42d7b4", overlapping ? -.12 : 0, false, .86);
-    if (layers.engine && engine) this.arrow(ctx, size, engine, "#b59af1", overlapping || overlapsAlternative ? .14 : 0, true, .94);
+    if (layers.model && model) this.arrow(ctx, size, model, "#4da954", overlapping ? -.12 : 0, false, .9);
+    if (layers.engine && engine) this.arrow(ctx, size, engine, "#667cc7", overlapping || overlapsAlternative ? .14 : 0, true, .94);
     if (this.preview) this.arrow(ctx, size, this.preview, "#58c8ee", 0, false, .73);
     if (layers.notes) {
       for (const note of notes) this.arrow(ctx, size, note.from + note.to, COLORS[note.color], 0, false, .9);

@@ -23,6 +23,9 @@ from scripts.v4_studio_engine import Analyzer, Busy
 
 ASSETS = ROOT / "cp4/analysis_studio"
 STATIC = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+          "/championship.jpg": ("championship.jpg", "image/jpeg"),
+          "/pieces.svg": ("pieces.svg", "image/svg+xml"),
+          "/maple.jpg": ("maple.jpg", "image/jpeg"),
           "/app.js": ("app.js", "text/javascript"), "/board.js": ("board.js", "text/javascript"),
           "/position-state.js": ("position-state.js", "text/javascript"),
           "/scorecard.js": ("scorecard.js", "text/javascript"), "/players.js": ("players.js", "text/javascript")}
@@ -61,7 +64,7 @@ def serve(port, live=None, engine=None, *, assets=ASSETS):
         def send(self, status, value, kind="application/json", etag=None):
             raw = value if isinstance(value, bytes) else json.dumps(value, allow_nan=False).encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Type", kind if kind.startswith("image/") else f"{kind}; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")

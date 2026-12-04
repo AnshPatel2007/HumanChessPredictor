@@ -1014,6 +1014,23 @@ Analysis Studio
   [Chess.com analysis guide](https://support.chess.com/en/articles/8583825-how-do-i-use-the-analysis-board)
   · [Lichess accessibility guide](https://lichess.org/page/blind-mode-tutorial).
 
+- 2026-12-03. Reworked the local spectator workspace around a central
+  tournament board, player clocks, position evaluation and ranked human
+  moves. The board uses locally served Cburnett pieces with the BSD notice
+  embedded in the sprite. Outcome percentages and search depth come from
+  the selected position. Existing board preferences and saved studies carry
+  forward.
+- Played-move comparisons now use the selected policy. At Game 8 ply 80
+  the verified receipt ranks Bg8 second for V1 and first for DSC. At ply
+  81 the journal contains another forecast and the public game ends in a
+  draw. The final-position view identifies that forecast as unscored.
+- Verification passed 14 Studio Python tests and 6 JavaScript regressions.
+  Chromium checks covered recorded predictions, both policy ranks, the
+  6/21 V1 scorecard, real inference on a new Sandbox branch, touch moves,
+  layer toggles, theme and focus controls. Layouts were checked from 320
+  through 1440 pixels. A first-load feed outage permitted PGN import and
+  independent study. Verified production assets on loopback port 8769.
+
 - 2026-12-03 14:01 CST. The active WP-15 worker had started before the
   controls shipped. It continued extraction after the operator's saved
   Safe Stop request at 13:42 CST. Verified the active deep-engine

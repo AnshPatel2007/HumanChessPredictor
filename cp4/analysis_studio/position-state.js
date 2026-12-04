@@ -12,6 +12,17 @@ export function exactPosition(tree, node) {
   return node.position_key || JSON.stringify([tree.root, lineTo(node, tree), node.fen]);
 }
 
+export function playedComparison(node, analysis, records, policy) {
+  if (!node.played) return {};
+  const receipt = records?.find((row) => row.node === node.id && row.position_key === node.position_key &&
+    row.played_uci === node.played.uci);
+  const matched = !!receipt?.committed_at && analysis?.recorded_at === receipt.committed_at;
+  return {
+    rank: policy === "v1" ? node.comparison?.rank : matched ? receipt.comparison?.[policy]?.rank : null,
+    probability: matched ? analysis[policy]?.find((move) => move.uci === node.played.uci)?.probability : null,
+  };
+}
+
 function compatible(previous, current) {
   if (previous == null || current == null) return true;
   if (Array.isArray(previous) || Array.isArray(current)) return JSON.stringify(previous) === JSON.stringify(current);

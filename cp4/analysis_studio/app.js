@@ -1,5 +1,5 @@
 import {Board, COLORS, pieceElement, pieceName} from "/board.js";
-import {cachedAnalysis, exactPosition, lineTo as historyLine, refreshLive} from "/position-state.js";
+import {cachedAnalysis, exactPosition, lineTo as historyLine, playedComparison, refreshLive} from "/position-state.js";
 import {renderScorecard} from "/scorecard.js";
 import {openPlayerAnalysis} from "/players.js";
 
@@ -9,7 +9,7 @@ const percent = (value, digits = 1) => Number.isFinite(value) ? (value * 100).to
 const prefsKey = "cp-analysis-preferences-v1";
 const studyKey = "cp-analysis-workspace-v1";
 const names = {gukesh: "Gukesh D", sindarov: "Javokhir Sindarov"};
-const defaults = {theme: "dark", palette: "slate", pieces: "etched", size: 100, flip: false, coordinates: true, policy: "v1",
+const defaults = {theme: "dark", palette: "tournament", pieces: "etched", size: 100, flip: false, coordinates: true, policy: "v1",
   suggestions: 5, budget: 50000, lines: 3, automatic: true, human: true, white: "gukesh", black: "sindarov",
   layers: {model: true, alternatives: false, engine: true, last: true, notes: true}};
 
@@ -97,6 +97,11 @@ function analysisFor(node) {
   return cachedAnalysis(node, engineResults.get(engineKey), prefs.human ? forecastResults.get(forecastKey) : null);
 }
 
+function displayedResult(node) {
+  if (mode === "live" && node.id === live?.latest && live.result && live.result !== "*") return live.result;
+  return node.result;
+}
+
 function lineTo(node, tree = study()) {
   return historyLine(node, tree);
 }
@@ -126,6 +131,8 @@ function renderPlayer(id, side, turn, material) {
   const label = `${side === "white" ? "White" : "Black"}${rating ? " · " + rating : ""}`;
   const clock = current()?.clocks?.[side];
   if (!changed(id, [name, side, label, turn, material, clock])) return;
+  el(id).dataset.side = side;
+  el(id).classList.toggle("has-turn", turn === side[0]);
   const elements = [nodeElement("span", initials, "monogram"), nodeElement("span", name, "player-name"), nodeElement("span", label, "rating")];
   if (material > 0) {
     const balance = nodeElement("span", "+" + material, "material");
@@ -210,7 +217,7 @@ function evaluations(node, analysis) {
   const outcomeSource = analysis?.wdl ? analysis.wdl_source : quick?.wdl && "Stockfish WDL from the quick search";
   const waiting = waitingForAnalysis(node);
   const available = !!best && (best.mate != null || Number.isFinite(best.centipawns));
-  if (!changed("evaluations", [scope, position, prefs.flip, waiting, outcome, outcomeSource, quickScore, best?.mate, best?.centipawns])) return;
+  if (!changed("evaluations", [scope, position, prefs.flip, waiting, outcome, outcomeSource, quickScore, best?.depth, best?.mate, best?.centipawns])) return;
 
   const bar = el("wdl-bar");
   const evalBar = el("eval-bar");
@@ -241,6 +248,15 @@ function evaluations(node, analysis) {
 
   const labels = ["White win", "Draw", "Black win"];
   const percentages = outcome && outcomePercentages(outcome);
+  for (const [index, key] of ["white", "draw", "black"].entries()) {
+    text("summary-" + key, percentages?.[index] ?? "—");
+  }
+  text("result-origin", outcome ? outcomeSource || "Recorded probabilities" : waitingWdl ? "Calculating probabilities…" : "Probabilities unavailable");
+  text("position-eval", available ? evalText(best) : "—");
+  text("position-depth", best?.depth ? "Depth " + best.depth : "");
+  text("position-verdict", !available ? waitingEval ? "Evaluating this position…" : "Evaluation unavailable" : quickScore ? "Preliminary · White perspective" :
+    best.mate != null ? "Mate score · White perspective" : Math.abs(best.centipawns) < 25 ? "Near equality · White perspective" :
+    best.centipawns > 0 ? "Advantage to White" : "Advantage to Black");
   for (const [index, segment] of segments.entries()) {
     const value = outcome?.[index] ?? 0;
     if (!keepWdl) segment.style.setProperty("--fraction", value * 100 + "%");
@@ -293,8 +309,19 @@ function renderBoard() {
   const upper = prefs.flip ? "white" : "black";
   const pieces = [...node.fen.split(" ")[0]], values = {p: 1, n: 3, b: 3, r: 5, q: 9};
   const whiteBalance = pieces.reduce((sum, piece) => sum + (values[piece.toLowerCase()] || 0) * (piece === piece.toUpperCase() ? 1 : -1), 0);
-  renderPlayer("player-top", upper, node.result ? null : node.turn, upper === "white" ? whiteBalance : -whiteBalance);
-  renderPlayer("player-bottom", prefs.flip ? "black" : "white", node.result ? null : node.turn, prefs.flip ? -whiteBalance : whiteBalance);
+  const turn = displayedResult(node) ? null : node.turn;
+  renderPlayer("match-white", "white", turn, whiteBalance);
+  renderPlayer("match-black", "black", turn, -whiteBalance);
+  const sideLabel = turn === "w" ? "White" : turn === "b" ? "Black" : "Game over";
+  text("board-side", turn ? sideLabel + " to move" : "Final position");
+  text("fact-turn", sideLabel);
+  text("fact-material", whiteBalance > 0 ? "White +" + whiteBalance : whiteBalance < 0 ? "Black +" + (-whiteBalance) : "Equal");
+  text("fact-legal", node.legal.length);
+  const recent = [];
+  for (let step = node; step?.move && recent.length < 4; step = study().nodes[step.parent]) recent.unshift(step.move);
+  text("match-line", recent.map((m, i) => (m.side === "w" ? m.number + ". " : !i ? m.number + "… " : "") + m.san).join("  ") || "Starting position");
+  renderPlayer("player-top", upper, turn, upper === "white" ? whiteBalance : -whiteBalance);
+  renderPlayer("player-bottom", prefs.flip ? "black" : "white", turn, prefs.flip ? -whiteBalance : whiteBalance);
   const parent = study().nodes[node.parent], predictions = analysis?.[prefs.policy] || [];
   board.set({node, key: boardKey(node), parentKey: parent && boardKey(parent), flip: prefs.flip, coordinates: prefs.coordinates, layers: prefs.layers,
     notes: drawingsFor(node), model: predictions[0]?.uci, alternatives: predictions.slice(1, 3).map((move) => move.uci), engine: analysis?.engine?.[0]?.uci,
@@ -306,7 +333,8 @@ function renderBoard() {
   el("last").disabled = mode === "live" ? node.id === live.latest : !node.children.length;
   el("reset").disabled = node.id === (mode === "sandbox" ? sandbox.anchor : live.latest);
   el("go-live").disabled = !live?.round_id || (mode === "live" && node.id === live.latest);
-  text("go-live", mode === "sandbox" ? "Live" : live?.result && live.result !== "*" ? "Latest" : "Go live");
+  const replay = live?.result && live.result !== "*";
+  text("go-live", mode === "sandbox" ? replay ? "Replay" : "Live" : replay ? "Latest" : "Go live");
 }
 
 function previewButton(item, uci) {
@@ -328,9 +356,12 @@ function renderForecast() {
     if (!connected) message = "Reconnecting to the public feed";
     else if (node.refreshing || live.feedPending) message = "Refreshing · showing results for this position";
   }
+  const outcome = displayedResult(node);
+  if (!message && outcome && mode === "live" && p) message = "Recorded forecast · No subsequent move to score";
   if (!message && p && best) message = p.uci === best.uci ? "Model and Stockfish agree" : "Model and Stockfish prefer different moves";
-  const terminal = node.result === "1/2-1/2" ? "Draw" : node.result === "1-0" ? "White wins" : "Black wins";
-  text("analysis-context", node.result ? (node.check && node.result !== "1/2-1/2" ? "Checkmate · " : "") + terminal :
+  const terminal = outcome === "1/2-1/2" ? "Draw" : outcome === "1-0" ? "White wins" : "Black wins";
+  text("forecast-title", outcome ? "Final position" : "Candidate moves");
+  text("analysis-context", outcome ? (node.check && !node.legal.length && outcome !== "1/2-1/2" ? "Checkmate · " : "") + terminal :
     [player && player !== side ? `${player} to move` : `${side} to move`, result?.source].filter(Boolean).join(" · "));
   text("analysis-progress", message);
   el("analysis-progress").classList.toggle("working", !!request && !!running);
@@ -339,6 +370,8 @@ function renderForecast() {
   el("analyze-now").disabled = !!request && !!running;
   text("analyze-now", running?.error ? "Retry" : "Analyze");
   text("model-san", p?.san ?? "—");
+  text("compact-model", p?.san ?? "—");
+  text("compact-engine", best?.san ?? "—");
   text("model-pct", p ? percent(p.probability) + " likelihood" : running && !running.error && prefs.human ? "Forecast pending" : "Forecast unavailable");
   text("engine-san", best?.san ?? "—");
   text("engine-cp", best ? evalText(best) + " · White perspective" : running && !running.error ? "Evaluation pending" : "Evaluation unavailable");
@@ -350,16 +383,19 @@ function renderForecast() {
   }
   const compare = el("contrast");
   compare.hidden = mode !== "live" || !node.played;
-  const playedProbability = result?.v1?.find((item) => item.uci === node.played?.uci)?.probability;
-  if (!compare.hidden && changed("comparison", [keyFor(node), node.played, node.comparison, playedProbability])) {
-    const score = node.comparison;
-    const detail = score ? score.hit ? "V1 predicted the move" : `V1 ranked it #${score.rank}` : "No eligible live forecast";
-    const comparison = score && Number.isFinite(playedProbability) ? detail + " · " + percent(playedProbability) : detail;
+  const {rank, probability: playedProbability} = compare.hidden ? {} : playedComparison(node, result, live.scorecard?.records, prefs.policy);
+  if (!compare.hidden && changed("comparison", [keyFor(node), node.played, prefs.policy, rank, playedProbability])) {
+    const model = prefs.policy.toUpperCase();
+    const detail = rank === 1 ? model + "’s first choice" : rank ? model + " choice #" + rank : "No verified " + model + " rank";
+    const comparison = Number.isFinite(playedProbability) ? detail + " · " + percent(playedProbability) : detail;
     compare.replaceChildren(nodeElement("strong", "Played " + node.played.san), nodeElement("span", comparison));
   }
   text("rank-label", prefs.policy === "v1" ? "V1 predictions" : "DSC predictions");
   const linesByMove = new Map(engine.map((line) => [line.uci, line]));
   const shown = human.slice(0, prefs.suggestions);
+  el("ranked-head").hidden = !shown.length;
+  const review = mode === "live" && live.result && live.result !== "*" && live.nodes[live.review];
+  el("replay-forecast").hidden = (!!p && !outcome) || !review || review.id === node.id || !analysisFor(review)?.[prefs.policy]?.length;
   if (changed("predictions", [board.state?.key, prefs.policy, shown.map((row) => [row.uci, row.san, row.probability])])) {
     if (el("predictions").matches(":hover") || el("predictions").contains(document.activeElement)) board.setPreview(null);
     el("predictions").replaceChildren(...shown.map((row, index) => {
@@ -560,11 +596,15 @@ function render() {
   badge.className = "badge " + (mode === "live" && !connected ? "error" : state === "Public feed" ? "live" : "neutral");
   text("feed-state", state);
   const result = live?.result === "1/2-1/2" ? "½–½" : live?.result;
-  text("event-label", mode === "sandbox" ? sandbox.headers?.Event || "Local variations" :
-    ["World Championship", result && result !== "*" ? result : null].filter(Boolean).join(" · "));
-  text("workspace-title", mode === "sandbox" ? (sandbox.name || "Sandbox analysis") : live?.round ? `Game ${live.round} analysis` : "Match analysis");
+  text("event-label", mode === "sandbox" ? "Analysis studio" : live?.headers?.Event || "World Chess Championship");
+  text("workspace-title", mode === "sandbox" ? sandbox.name || "Sandbox analysis" : "Human Chess Predictor");
+  el("game-label").hidden = mode !== "live" || !live?.round;
+  text("game-label", live?.round ? "Game " + live.round : "");
+  el("game-result").hidden = mode !== "live" || !result || result === "*";
+  text("game-result", result === "½–½" ? "½–½ Draw" : result === "1-0" ? "1–0 White wins" : result === "0-1" ? "0–1 Black wins" : "");
   el("mode-live").setAttribute("aria-pressed", mode === "live");
   el("mode-sandbox").setAttribute("aria-pressed", mode === "sandbox");
+  el("nav-review").setAttribute("aria-current", mode === "live" && selectedTab === "accuracy" && !focusBoard ? "page" : "false");
   el("manual-entry").disabled = !live?.round_id;
   el("manual-form").hidden = mode !== "sandbox" || !sandbox.manual;
   el("annotation").setAttribute("aria-pressed", annotated);
@@ -573,7 +613,12 @@ function render() {
   el("moves-body").hidden = selectedTab !== "moves";
   el("lines-body").hidden = selectedTab !== "lines";
   el("accuracy").hidden = selectedTab !== "accuracy";
-  if (!boardState) return;
+  el("board-load").hidden = !!boardState;
+  if (!boardState) {
+    text("board-load", "Game feed unavailable");
+    text("analysis-context", "Waiting for the public feed.");
+    return;
+  }
   renderBoard();
   renderForecast();
   renderAccuracy();
@@ -699,7 +744,14 @@ function goLive() {
 }
 
 function switchMode(target, fromPosition = false) {
-  if (target === "sandbox" && (!sandbox || fromPosition) && !sandboxFromLive(fromPosition)) return false;
+  if (target === "live" && !live && mode !== "live") {
+    showNotice("Waiting for the public feed. Your study is still open.");
+    return false;
+  }
+  if (target === "sandbox" && (!sandbox || fromPosition) && !sandboxFromLive(fromPosition)) {
+    openFiles();
+    return false;
+  }
   if (target !== mode || fromPosition) stopAnalysis();
   mode = target;
   if (target === "sandbox" && !sandbox.nodes[sandboxCursor]) sandboxCursor = sandbox.anchor;
@@ -858,9 +910,9 @@ function applyPrefs() {
   document.documentElement.dataset.theme = prefs.theme;
   document.documentElement.dataset.palette = prefs.palette;
   document.documentElement.dataset.pieces = prefs.pieces;
-  document.querySelector('meta[name="theme-color"]').content = prefs.theme === "light" ? "#eff1f3" : "#111319";
+  document.querySelector('meta[name="theme-color"]').content = prefs.theme === "light" ? "#f4f2e9" : "#101712";
   document.documentElement.style.setProperty("--board-scale", prefs.size / 100);
-  text("theme", prefs.theme === "dark" ? "☼" : "☾");
+  el("theme").title = prefs.theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   for (const [id, key] of Object.entries({"policy": "policy", "suggestions": "suggestions", "budget": "budget",
     "line-count": "lines", "white-profile": "white", "black-profile": "black", "palette": "palette", "piece-style": "pieces", "board-size": "size"})) {
     el(id).value = prefs[key];
@@ -910,9 +962,17 @@ async function workspaceFile() {
 }
 
 for (const [id, callback] of Object.entries({
-  "mode-live": () => switchMode("live"), "mode-sandbox": () => switchMode("sandbox"),
+  "mode-live": () => { if (selectedTab === "accuracy") selectedTab = "moves"; switchMode("live"); window.scrollTo(0, 0); },
+  "mode-sandbox": () => { switchMode("sandbox"); window.scrollTo(0, 0); },
   first: () => navigate(study()?.root_id), prev: previous, next, last: latest,
   "go-live": goLive,
+  "nav-review": () => {
+    if (!switchMode("live")) return;
+    if (focusBoard) toggleFocus();
+    selectedTab = "accuracy"; render();
+    el("tab-accuracy").focus(); el("accuracy").scrollIntoView({block: "nearest"});
+  },
+  "replay-forecast": () => navigate(live?.review),
   "manual-entry": openManual, "focus-board": toggleFocus,
   "player-analysis": () => openPlayerAnalysis(el("player-dialog")),
   reset: () => navigate(mode === "live" ? live?.latest : sandbox?.anchor, mode === "live"),

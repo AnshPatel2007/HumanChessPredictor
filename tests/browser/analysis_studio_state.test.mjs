@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {cachedAnalysis, refreshLive} from "../../cp4/analysis_studio/position-state.js";
+import {cachedAnalysis, playedComparison, refreshLive} from "../../cp4/analysis_studio/position-state.js";
 
 const analysis = {fen: "exact FEN", engine: [{centipawns: -20}], v1: [{uci: "e2e4"}], dsc: [{uci: "d2d4"}],
   wdl: [.06, .78, .16], wdl_source: "Human outcome model", recorded_at: "2026-12-03T16:00:00Z"};
+
+test("played move uses the selected policy and only the receipt-bound probability", () => {
+  const node = {id: "8", position_key: "position", played: {uci: "d2d4"}, comparison: {rank: 2}};
+  const result = {recorded_at: "time", v1: [{uci: "d2d4", probability: .34}], dsc: [{uci: "d2d4", probability: .52}]};
+  const receipt = {node: "8", position_key: "position", committed_at: "time", played_uci: "d2d4", comparison: {dsc: {rank: 1}}};
+  assert.deepEqual(playedComparison(node, result, [receipt], "v1"), {rank: 2, probability: .34});
+  assert.deepEqual(playedComparison(node, result, [receipt], "dsc"), {rank: 1, probability: .52});
+  for (const changed of [{position_key: "other"}, {committed_at: "later"}, {played_uci: "e2e4"}, {node: "7"}]) {
+    assert.deepEqual(playedComparison(node, result, [{...receipt, ...changed}], "dsc"), {rank: null, probability: null});
+  }
+});
 
 function snapshot() {
   return {round_id: "match-game", root: "starting FEN", pipeline: {model: "frozen A"},

@@ -4,36 +4,97 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#121820">
-  <title>Analysis Studio · ChessPredictor</title>
+  <title>Human Chess Predictor · Match analysis</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
 </head>
 <body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+    <symbol id="icon-board" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M12 4v16M4 12h16"/><path d="M4 4h8v8H4zm8 8h8v8h-8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="icon-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-7 4 14 3-7h5"/></symbol>
+    <symbol id="icon-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7l-6 9a1.3 1.3 0 0 0 1 2h14a1.3 1.3 0 0 0 1-2l-6-9V3M8 15h8"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h5m5 0h6M4 17h9m4 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
+    <symbol id="icon-focus" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></symbol>
+    <symbol id="icon-files" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zm0 5 9 5 9-5m-18 5 9 5 9-5"/></symbol>
+    <symbol id="icon-first" viewBox="0 0 24 24"><path d="M6 5v14m11-13-6 6 6 6"/></symbol>
+    <symbol id="icon-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="icon-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="icon-last" viewBox="0 0 24 24"><path d="M18 5v14M7 6l6 6-6 6"/></symbol>
+    <symbol id="icon-flip" viewBox="0 0 24 24"><path d="M8 20V4L4 8m12-4v16l4-4"/></symbol>
+    <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4 5v5h5M4.5 10a8 8 0 1 1 .5 6"/></symbol>
+    <symbol id="icon-engine" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3m3 3h3m-3 6h3M9 18v3m6-3v3M3 9h3m-3 6h3"/><rect x="10" y="10" width="4" height="4"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-external" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
+    <symbol id="icon-pen" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4zm10-10 4 4"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20 14a8.5 8.5 0 0 1-10-11A9 9 0 1 0 20 14z"/></symbol>
+    <symbol id="icon-players" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/></symbol>
+  </defs></svg>
   <header class="topbar">
-    <div class="shell masthead">
-      <a class="brand" href="/" aria-label="ChessPredictor Analysis Studio"><span class="brand-icon" aria-hidden="true">♞</span> ChessPredictor</a>
-      <nav aria-label="Workspaces"><a class="selected" href="#workspace" aria-current="page">Analysis Studio</a><a href="http://127.0.0.1:8768/">Training</a></nav>
-      <div class="top-actions">
-        <button type="button" id="theme" class="icon" title="Switch color theme" aria-label="Switch color theme">☼</button>
-        <button type="button" id="open-settings" class="quiet"><span aria-hidden="true">⚙</span> Settings</button>
-      </div>
+    <div class="masthead">
+      <a class="brand" href="/" aria-label="ChessPredictor Analysis Studio"><svg class="brand-mark" aria-hidden="true"><use href="/pieces.svg#N"></use></svg><span>ChessPredictor</span></a>
+      <nav aria-label="Workspaces">
+        <button id="mode-live" aria-pressed="true" title="Championship analysis"><svg class="ui-icon" aria-hidden="true"><use href="#icon-board"></use></svg><span>Analysis</span></button>
+        <button id="mode-sandbox" aria-pressed="false" title="Explore variations in Sandbox"><svg class="ui-icon" aria-hidden="true"><use href="#icon-flask"></use></svg><span>Sandbox</span></button>
+        <button id="nav-review" title="Game review and accuracy"><svg class="ui-icon" aria-hidden="true"><use href="#icon-pulse"></use></svg><span>Game review</span></button>
+        <button id="open-file" title="Open, import, or export a study"><svg class="ui-icon" aria-hidden="true"><use href="#icon-files"></use></svg><span>Study files</span></button>
+      </nav>
+      <button type="button" id="player-analysis" class="profiles-link" title="Player profiles">Player profiles <svg class="ui-icon" aria-hidden="true"><use href="#icon-players"></use></svg></button>
+      <div class="side-links"><a href="http://127.0.0.1:8768/"><svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg> Training</a></div>
     </div>
   </header>
   <main class="shell" id="workspace">
     <div class="page-heading">
-      <div><div class="event-line"><span id="event-label">World Championship</span><span id="feed-state" class="badge neutral">Connecting</span></div><h1 id="workspace-title">Match analysis</h1></div>
-      <div class="page-actions">
-        <div class="segmented" role="group" aria-label="Analysis mode">
-          <button id="mode-live" aria-pressed="true">Live game</button><button id="mode-sandbox" aria-pressed="false">Sandbox</button>
-        </div>
-        <button id="open-file" class="quiet" title="Open, import, or export a study">Study files</button>
-        <button id="focus-board" class="quiet" aria-pressed="false" title="Distraction-free board (D)">Focus</button>
+      <div class="match-heading"><h1 id="workspace-title">Human Chess Predictor</h1><div class="event-line"><span id="event-label">World Chess Championship</span><span id="game-label" hidden></span><span id="game-result" hidden></span></div></div>
+      <div class="top-actions"><span id="feed-state" class="badge neutral">Connecting</span>
+        <button type="button" id="theme" class="icon" title="Switch color theme" aria-label="Switch color theme"><svg class="ui-icon" aria-hidden="true"><use href="#icon-sun"></use></svg><svg class="ui-icon" aria-hidden="true"><use href="#icon-moon"></use></svg></button>
+        <button type="button" id="open-settings" class="icon" title="Analysis settings" aria-label="Analysis settings"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg></button>
       </div>
     </div>
+    <section class="match-strip" aria-label="Players and clocks">
+      <div id="match-white" class="player"></div><span class="versus" aria-hidden="true">vs</span><div id="match-black" class="player"></div>
+      <div class="match-line"><span id="line-label">Recent moves</span><b id="match-line">—</b></div>
+    </section>
     <p id="notice" class="notice" role="status" hidden></p>
     <div class="workspace-grid">
+      <aside class="position-rail" aria-label="Position analysis">
+        <section class="panel eval-panel" aria-labelledby="eval-title">
+          <header class="panel-heading"><h2 id="eval-title">Evaluation</h2><span class="panel-tag">Stockfish</span></header>
+          <div class="engine-readout"><strong id="position-eval">—</strong><span id="position-depth"></span></div>
+          <p id="position-verdict" class="metric-caption">Waiting for analysis</p>
+        </section>
+        <section class="panel results-panel" aria-labelledby="result-title">
+          <header class="panel-heading"><h2 id="result-title">Result forecast</h2></header>
+          <div class="outcome-values"><div><span><i></i>White</span><b id="summary-white">—</b></div><div><span><i></i>Draw</span><b id="summary-draw">—</b></div><div><span><i></i>Black</span><b id="summary-black">—</b></div></div>
+          <p id="result-origin" class="metric-caption">Waiting for probabilities</p>
+        </section>
+        <section class="panel facts-panel"><header class="panel-heading"><h2>Position details</h2></header>
+          <dl class="position-facts"><div><dt>To move</dt><dd id="fact-turn">—</dd></div><div><dt>Legal moves</dt><dd id="fact-legal">—</dd></div><div><dt>Material</dt><dd id="fact-material">—</dd></div></dl>
+        </section>
+        <section class="panel graph-panel" aria-labelledby="graph-title">
+          <div class="panel-heading"><div><h2 id="graph-title">Evaluation timeline</h2><p id="graph-caption">White perspective</p></div><div class="navigation" aria-label="Recorded disagreements"><button class="icon" id="moment-prev" aria-label="Previous model–engine disagreement" title="Previous model–engine disagreement"><svg class="ui-icon" aria-hidden="true"><use href="#icon-prev"></use></svg></button><button class="icon" id="moment-next" aria-label="Next model–engine disagreement" title="Next model–engine disagreement"><svg class="ui-icon" aria-hidden="true"><use href="#icon-next"></use></svg></button></div></div>
+          <canvas id="graph" aria-label="Stockfish evaluation over the selected continuation" role="img" tabindex="0"></canvas>
+          <p id="graph-empty" class="empty" hidden>No engine evaluations recorded along this line.</p>
+        </section>
+      </aside>
       <section class="board-area" aria-label="Interactive chessboard">
         <div id="board-frame" class="board-frame">
+          <div class="board-head">
+            <h2><svg class="ui-icon" aria-hidden="true"><use href="#icon-board"></use></svg><span id="board-side">Game board</span></h2>
+            <div class="board-actions">
+              <button class="tool" popovertarget="board-layers" id="open-layers"><svg class="ui-icon" aria-hidden="true"><use href="#icon-layers"></use></svg><span>Layers</span></button>
+              <button id="focus-board" class="tool" aria-pressed="false" title="Distraction-free board (D)"><svg class="ui-icon" aria-hidden="true"><use href="#icon-focus"></use></svg><span>Focus</span></button>
+            </div>
+          </div>
+          <div class="layers" id="board-layers" popover aria-label="Board overlays">
+            <label class="model-key" title="Most likely human move"><input type="checkbox" id="layer-model" checked><i></i> Model</label>
+            <label class="alternatives-key" title="Two lower-ranked human moves"><input type="checkbox" id="layer-alternatives"><i></i> Alternatives</label>
+            <label class="engine-key"><input type="checkbox" id="layer-engine" checked><i></i> Engine</label>
+            <label class="last-key"><input type="checkbox" id="layer-last" checked><i></i> Last move</label>
+            <label class="annotation-key"><input type="checkbox" id="layer-notes" checked><i></i> Notes</label>
+          </div>
+          <a class="mobile-forecast" href="#forecast-panel"><span>Model <b id="compact-model">—</b></span><span>Stockfish <b id="compact-engine">—</b></span><svg class="ui-icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a>
           <div id="player-top" class="player"></div>
           <div class="playing-field">
             <div class="side-column">
@@ -49,6 +110,7 @@
             <div class="board-wrap" id="board-wrap">
               <div class="board" id="board" role="group" aria-label="Chess position. Use arrow keys to focus a square and Enter to select or move."></div>
               <canvas id="arrows" aria-hidden="true"></canvas>
+              <span id="board-load" class="board-load" role="status">Opening the game…</span>
             </div>
             <div class="side-column">
               <span class="side-title">Eval</span>
@@ -60,54 +122,45 @@
           <p id="outcome-summary" class="outcome-summary">Outcome probabilities unavailable</p>
           <div class="board-toolbar">
             <div class="navigation" aria-label="Move navigation">
-              <button class="icon" id="first" title="First position (Home)" aria-label="First position">⏮</button>
-              <button class="icon" id="prev" title="Previous position or undo (Left arrow)" aria-label="Previous position or undo">‹</button>
-              <button class="icon" id="next" title="Next position or redo (Right arrow)" aria-label="Next position or redo">›</button>
-              <button class="icon" id="last" title="Latest position (End)" aria-label="Latest position">⏭</button>
+              <button class="icon" id="first" title="First position (Home)" aria-label="First position"><svg class="ui-icon" aria-hidden="true"><use href="#icon-first"></use></svg></button>
+              <button class="icon" id="prev" title="Previous position or undo (Left arrow)" aria-label="Previous position or undo"><svg class="ui-icon" aria-hidden="true"><use href="#icon-prev"></use></svg></button>
+              <button class="icon" id="next" title="Next position or redo (Right arrow)" aria-label="Next position or redo"><svg class="ui-icon" aria-hidden="true"><use href="#icon-next"></use></svg></button>
+              <button class="icon" id="last" title="Latest position (End)" aria-label="Latest position"><svg class="ui-icon" aria-hidden="true"><use href="#icon-last"></use></svg></button>
             </div>
             <div class="position-controls"><span id="board-position" class="position-label">Position loading</span><button class="quiet follow-button" id="go-live" title="Return to the latest verified public position">Latest</button></div>
             <div class="navigation" aria-label="Board tools">
-              <button class="icon" id="reset" title="Reset to analysis starting position (R)" aria-label="Reset position">⟲</button>
-              <button class="icon" id="flip" title="Flip board (F)" aria-label="Flip board">⇅</button>
-              <button class="icon" id="fullscreen" title="Fullscreen board" aria-label="Fullscreen board">⛶</button>
+              <button class="icon note-switch" id="annotation" aria-pressed="false" aria-label="Annotate board" title="Annotate board (A)"><svg class="ui-icon" aria-hidden="true"><use href="#icon-pen"></use></svg></button>
+              <button class="icon" id="reset" title="Reset to analysis starting position (R)" aria-label="Reset position"><svg class="ui-icon" aria-hidden="true"><use href="#icon-reset"></use></svg></button>
+              <button class="icon" id="flip" title="Flip board (F)" aria-label="Flip board"><svg class="ui-icon" aria-hidden="true"><use href="#icon-flip"></use></svg></button>
+              <button class="icon" id="fullscreen" title="Fullscreen board" aria-label="Fullscreen board"><svg class="ui-icon" aria-hidden="true"><use href="#icon-focus"></use></svg></button>
             </div>
           </div>
-          <div class="layers" aria-label="Board overlays">
-            <label class="model-key" title="Most likely human move"><input type="checkbox" id="layer-model" checked><i></i> Model</label>
-            <label class="alternatives-key" title="Two lower-ranked human moves"><input type="checkbox" id="layer-alternatives"><i></i> Alternatives</label>
-            <label class="engine-key"><input type="checkbox" id="layer-engine" checked><i></i> Engine</label>
-            <label class="last-key"><input type="checkbox" id="layer-last" checked><i></i> Last move</label>
-            <label class="annotation-key"><input type="checkbox" id="layer-notes" checked><i></i> Notes</label>
-            <button class="quiet note-switch" id="annotation" aria-pressed="false" title="Draw with left mouse or touch (A)">Annotate</button>
-          </div>
+
           <div class="annotation-tools" id="annotation-tools" hidden>
             <span>Draw arrows or mark squares</span>
             <div id="colors" aria-label="Annotation color"></div>
             <button id="clear-notes" class="quiet">Clear notes</button>
           </div>
         </div>
-        <section class="panel graph-panel" aria-labelledby="graph-title">
-          <div class="panel-heading"><div><h2 id="graph-title">Evaluation timeline</h2><p id="graph-caption">White perspective</p></div><div class="navigation" aria-label="Recorded disagreements"><button class="icon" id="moment-prev" aria-label="Previous model–engine disagreement" title="Previous model–engine disagreement">‹</button><button class="icon" id="moment-next" aria-label="Next model–engine disagreement" title="Next model–engine disagreement">›</button></div></div>
-          <canvas id="graph" aria-label="Stockfish evaluation over the selected continuation" role="img" tabindex="0"></canvas>
-          <p id="graph-empty" class="empty" hidden>No engine evaluations recorded along this line.</p>
-        </section>
+
       </section>
       <aside class="analysis-rail" aria-label="Predictions and moves">
-        <section class="panel forecast-panel" aria-labelledby="forecast-title">
-          <header class="panel-heading"><div><h2 id="forecast-title">Next move</h2><p id="analysis-context">Loading the selected position…</p></div><button class="quiet" id="analyze-now" hidden>Analyze</button></header>
+        <section class="panel forecast-panel" id="forecast-panel" tabindex="-1" aria-labelledby="forecast-title">
+          <header class="panel-heading"><div><h2 id="forecast-title">Candidate moves</h2><p id="analysis-context">Loading the selected position…</p></div><button class="quiet" id="analyze-now" hidden>Analyze</button></header>
           <form id="manual-form" class="manual-form" hidden>
             <label for="manual-move">Manual move <input id="manual-move" autocomplete="off" spellcheck="false" placeholder="e4 or Nf3" maxlength="12"></label>
             <button id="manual-submit" class="quiet">Play</button>
           </form>
-          <p id="analysis-progress" class="analysis-progress" aria-live="polite"></p>
           <div class="picks">
-            <button type="button" id="explore-model" class="pick model-pick" disabled><span class="pick-label"><i></i> Model predicts</span><strong id="model-san">—</strong><span class="pick-detail" id="model-pct">Awaiting forecast</span></button>
-            <button type="button" id="explore-engine" class="pick engine-pick" disabled><span class="pick-label"><i></i> Stockfish recommends</span><strong id="engine-san">—</strong><span class="pick-detail" id="engine-cp">Awaiting evaluation</span></button>
+            <button type="button" id="explore-model" class="pick model-pick" disabled><span class="pick-label"><svg class="ui-icon" aria-hidden="true"><use href="#icon-pulse"></use></svg> Model predicts</span><strong id="model-san">—</strong><span class="pick-detail" id="model-pct">Awaiting forecast</span></button>
+            <button type="button" id="explore-engine" class="pick engine-pick" disabled><span class="pick-label"><svg class="ui-icon" aria-hidden="true"><use href="#icon-engine"></use></svg> Stockfish best</span><strong id="engine-san">—</strong><span class="pick-detail" id="engine-cp">Awaiting evaluation</span></button>
           </div>
-          <div id="contrast" class="comparison" hidden></div>
-          <div class="table-label"><span id="rank-label">Ranked predictions</span><span>Probability</span><span title="Stockfish evaluation after the move">Eval</span></div>
+          <p id="analysis-progress" class="analysis-progress" aria-live="polite"></p>
+          <div id="ranked-head" class="table-label"><span id="rank-label">Ranked predictions</span><span>Probability</span><span title="Stockfish evaluation after the move">Eval</span></div>
           <div id="predictions" class="predictions"></div>
           <p class="empty" id="predictions-empty">No forecast for the selected position.</p>
+          <div id="contrast" class="comparison" hidden></div>
+          <button id="replay-forecast" class="quiet" hidden>Review last forecast</button>
         </section>
         <section class="panel moves-panel" aria-label="Analysis details">
           <header class="panel-heading">
@@ -122,7 +175,7 @@
     </div>
     <footer><span>Local spectator analysis</span><div class="footer-actions">
       <button id="manual-entry" class="quiet" title="Continue from the last verified position when the feed is unavailable" disabled>Manual entry</button>
-      <button id="player-analysis" class="quiet">Player analysis</button>
+      <a class="mobile-training" href="http://127.0.0.1:8768/">Training</a>
       <a href="http://127.0.0.1:8767/">Championship status</a>
     </div></footer>
   </main>
@@ -135,11 +188,12 @@
       <label>Engine lines<select id="line-count"><option>1</option><option selected>3</option><option>5</option></select></label>
       <label>White forecast profile<select id="white-profile"><option value="gukesh">Gukesh</option><option value="sindarov">Sindarov</option></select></label>
       <label>Black forecast profile<select id="black-profile"><option value="sindarov">Sindarov</option><option value="gukesh">Gukesh</option></select></label>
-      <label>Board palette<select id="palette"><option value="walnut">Walnut</option><option value="slate">Slate</option><option value="sage">Sage</option></select></label>
+      <label>Board palette<select id="palette"><option value="tournament">Tournament wood</option><option value="club">Club green</option><option value="walnut">Walnut</option><option value="slate">Slate</option><option value="sage">Sage</option></select></label>
       <label>Piece style<select id="piece-style"><option value="etched">Etched</option><option value="solid">Solid</option></select></label>
       <label>Board size<input type="range" id="board-size" min="65" max="100" value="100"></label>
     </div>
     <div class="settings-checks"><label><input type="checkbox" id="auto-analyze" checked> Analyze experimental moves automatically</label><label><input type="checkbox" id="human-model" checked> Run the human-move model in Sandbox</label><label><input type="checkbox" id="coordinates" checked> Show board coordinates</label></div>
+    <p class="piece-credit">Classic pieces by Colin M. L. Burnett. <a href="https://commons.wikimedia.org/wiki/File:Chess_nlt45.svg" target="_blank" rel="noopener">Artwork credits and licensing</a></p>
   </dialog>
   <dialog id="player-dialog" aria-labelledby="player-title">
     <form method="dialog" class="dialog-header"><h2 id="player-title">Player analysis</h2><button class="icon" aria-label="Close player analysis">×</button></form>
