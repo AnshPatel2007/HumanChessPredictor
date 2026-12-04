@@ -1,0 +1,78 @@
+{
+  "positions": 50000,
+  "gate": "exploratory_review",
+  "engine_arm": "deep-medium",
+  "code_and_input_pin": "ab453fa276bdb7f41782e38fca2531576175c7ece9a8af490650de4eb551cc94",
+  "report": "data/v4/wp15/mixed-bd88e25703e5/stage_050000/report.json",
+  "report_sha256": "8d61daf94e274dbb6b3a8de2a103d81bd4f185d5ceb64d5b0a57f74f4071e06e",
+  "models": [
+    {
+      "model_id": "mlp-full-s0-9ebb1e2a7e000d",
+      "weight_file": "epoch_011.pt",
+      "weight_sha256": "b993b4d9df093f3f48ced15db3ec7657516bccdc8ea3d10711f3965aef4915cc",
+      "selected_epoch": 11
+    },
+    {
+      "model_id": "mlp-full-s1-11f1357669d209",
+      "weight_file": "epoch_006.pt",
+      "weight_sha256": "5a9abfff2a9e155728316ce9932d12da4144fc8861ff8263f3e618de180935e9",
+      "selected_epoch": 6
+    },
+    {
+      "model_id": "mlp-full-s2-bdcb7caf282c92",
+      "weight_file": "epoch_009.pt",
+      "weight_sha256": "bf5bee112b0dc90d1e94a6c9b2180f616f9b74b1b4841d5cb52af7aa2d4710cc",
+      "selected_epoch": 9
+    }
+  ],
+  "normalization": {
+    "path": "C:\\Users\\anshp\\ChessPredictor\\data\\v4\\tensors\\wp15_norm\\5b04bc301c3ac258f59381db1cbf021e4400d0158e3d31e37c2f4442eb53dc34.json",
+    "sha256": "1e09c7139939cdd800f783b520569319d7c2fb2bf87b42165c6c964386649858"
+  },
+  "ensemble_temperature": 1.0549307076148389,
+  "study": {
+    "label": "deep-medium-50000-mlp",
+    "train": "5b04bc301c3ac258f59381db1cbf021e4400d0158e3d31e37c2f4442eb53dc34",
+    "evaluation": {
+      "POP-VAL": [
+        "a5e46a2e3c8201922e1bdd2fc2e3e3f5372193ebe275825c7ee3ceff3fee4213"
+      ],
+      "TGT-VAL": [
+        "c1a47fb80004d7fdb590c7118f4d697b5804cfa2d8df6d1ea79eca115279dac9"
+      ],
+      "TGT-DEV-C": [
+        "20563119409b76f5c80dbfee3217d977f3a5299a50a65e53474c034116bbbd9f"
+      ],
+      "POSTWIN-DEV": [
+        "6f8a7ecc4bba9905dcba90b1ab070d4f2582f4b0e02afeb322f3b3d22926bf38"
+      ]
+    },
+    "omit": [],
+    "elo_weight": null,
+    "settings": {
+      "family": "mlp",
+      "seed": 0,
+      "variant": "full",
+      "batch_size": 512,
+      "max_epochs": 40,
+      "warmup_steps": 300,
+      "patience": 6,
+      "count": null,
+      "learning_rate": null,
+      "weight_decay": null,
+      "strict": true
+    },
+    "seeds": [
+      0,
+      1,
+      2
+    ]
+  },
+  "feature_determinism": {
+    "medium": {
+      "feature_sha256": "e90d0e7a6cf4e92003b6363e961167fcb0396c517fe4519d93f0bb53f60a2bd1",
+      "paired_content_sha256": "755524da63d55140b3afcf53cf23b020629d695e868a859f25b38b552f6c7cb1",
+      "n": 1000
+    }
+  }
+}
