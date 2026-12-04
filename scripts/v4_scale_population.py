@@ -33,6 +33,8 @@ RUN_AGAIN = 75
 GATE_HALT = 3
 PRE_CONTROL_LAUNCHER = "d73fb30c47957f2469d70245e469c38b2f8fb8d63fa53763ff6765c3742b3689"
 PRE_MIXED_LAUNCHER = "38db7d05f6606f1b175c3adc26fc4c31f4d091faa0a5c1057182fe6a306ea8e0"
+PRE_QUIET_GIT_LAUNCHER = "fead53f4f624c2a3c9396b1a48f128d819a02dea238b6f8509537786e68645fe"
+PRE_QUIET_GIT_FREEZE = "9d7d5b3e14e16fe9ebc0f113cd1a471b7370d04999ca42878691233ccf9f63f2"
 CST = ZoneInfo("America/Chicago")
 
 
@@ -52,19 +54,23 @@ def committed(path):
     return json.loads(saved)
 
 
-def pin(*, launcher_sha256=None):
+def pin(overrides=None):
     paths = sorted((ROOT / "cp4").rglob("*.py"))
     paths += [Path(__file__).resolve(), ROOT / "scripts/v4_fetch_round.py", ROOT / "tests/cp4/test_wp15.py",
               ROOT / "tests/cp4/test_population.py",
               CONFIGS / "dsc.json", CONFIGS / "samples_v1.sha256", CONFIGS / "splits_v1.sha256",
               CONFIGS / "pilot_engine_budget_v1.json", CONFIGS / "engine_budget.json", PLAN, BUDGET]
-    launcher = Path(__file__).resolve()
+    overrides = overrides or {}
     return sha256_obj({path.relative_to(ROOT).as_posix():
-                       launcher_sha256 if launcher_sha256 and path == launcher else sha256_file(path) for path in paths})
+                       overrides[path] if path in overrides else sha256_file(path) for path in paths})
 
 
 def compatible_pins():
-    return {pin(), pin(launcher_sha256=PRE_CONTROL_LAUNCHER), pin(launcher_sha256=PRE_MIXED_LAUNCHER)}
+    # The legacy freeze helper only changed how Windows launches Git.
+    launcher = Path(__file__).resolve()
+    freeze = ROOT / "cp4/legacy/v3_freeze.py"
+    predecessors = (PRE_CONTROL_LAUNCHER, PRE_MIXED_LAUNCHER, PRE_QUIET_GIT_LAUNCHER)
+    return {pin()} | {pin({launcher: previous, freeze: PRE_QUIET_GIT_FREEZE}) for previous in predecessors}
 
 
 def pinned_campaign(campaign_id):

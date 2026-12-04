@@ -7,3 +7,24 @@
 __pycache__/
 *.log
 *.pyc
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local browser and editor files
+.playwright-mcp/
+.vscode/
+node_modules/
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.npy
+*.npz

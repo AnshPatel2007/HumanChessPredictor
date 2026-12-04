@@ -74,8 +74,19 @@
 
     <section id="metrics" aria-labelledby="metrics-title">
       <div class="section-title"><h2 id="metrics-title">Model metrics</h2><span id="model-source">Epoch validation</span></div>
+      <article class="panel evaluation-panel" aria-labelledby="evaluation-title">
+        <div class="panel-title"><div><h3 id="evaluation-title">Completed model evaluations</h3><p id="evaluation-source">Waiting for saved reports</p></div><span class="chip subtle">Development / retrospective</span></div>
+        <label for="evaluation-select">Evaluation report</label><select id="evaluation-select" aria-label="Evaluation report"></select>
+        <p id="evaluation-meta" class="hint"></p>
+        <div class="evaluation-table-wrap"><table class="evaluation-table"><thead><tr><th>Split</th><th>Positions</th><th>Top-1 ensemble</th><th>Top-1 seed mean</th><th>Top-3</th><th>Top-5</th><th>Log loss</th><th>ECE</th></tr></thead><tbody id="evaluation-rows"></tbody></table></div>
+        <p class="hint">Reports are not live game accuracy. Compare results only on matched evaluation splits and protocols. Experimental studies are not automatically promoted models.</p>
+        <h3>Latest saved player breakdown</h3><p class="hint" id="player-source"></p>
+        <div class="evaluation-table-wrap"><table class="evaluation-table"><thead><tr><th>Split</th><th>Player</th><th>Positions</th><th>Top-1 seed mean</th><th>DSC baseline</th></tr></thead><tbody id="player-rows"></tbody></table></div>
+      </article>
+      <div class="section-title epoch-heading"><h3>Individual model · epoch validation</h3><span id="metric-updated">Waiting for validation</span></div>
+      <p id="metric-state" class="hint"></p>
       <div class="metrics-grid">
-        <article class="panel chart-panel"><div class="chart-title"><div><h3>Validation Top-1</h3><p id="accuracy-detail"></p></div><strong id="accuracy-value">—</strong></div><canvas id="accuracy" aria-label="Validation accuracy by epoch" role="img"></canvas><p class="empty-chart" id="accuracy-empty" hidden>Waiting for a validation epoch</p></article>
+        <article class="panel chart-panel"><div class="chart-title"><div><h3>Latest epoch Top-1</h3><p id="accuracy-detail"></p></div><strong id="accuracy-value">—</strong></div><canvas id="accuracy" aria-label="Validation accuracy by epoch" role="img"></canvas><p class="empty-chart" id="accuracy-empty" hidden>Waiting for a validation epoch</p></article>
         <article class="panel chart-panel"><div class="chart-title"><div><h3>Loss per epoch</h3><div class="legend"><span><i></i> Training</span><span><i></i> Calibrated validation</span></div></div><strong id="loss-value">—</strong></div><canvas id="loss" aria-label="Training and calibrated validation loss by epoch" role="img"></canvas><p class="empty-chart" id="loss-empty" hidden>Waiting for a validation epoch</p></article>
       </div>
     </section>

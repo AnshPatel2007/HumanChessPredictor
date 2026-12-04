@@ -1059,3 +1059,7 @@ Analysis Studio
   and identical evaluation positions. Review the paired Top-1 and log-loss
   changes at 50,000. The separate report is inspected development evidence
   and the formal G2 decision remains pending. The independent sets stay sealed.
+
+- 2026-12-04 02:35 CST WP-15. Completed the exploratory 36,700-deep plus 13,300-medium study. Result `exploratory_review` in `data/v4/wp15/mixed-bd88e25703e5/stage_050000/report.json`. The formal G2 decision is still pending. <!-- wp15-b3caaca9a2af67a4 -->
+
+- 2026-12-04 12:05 CST. Game 9 completed 1/2-1/2. 28/63 strict Top-1. See `data/v4/reports/v3_live_round09.json`. V4 admission released.

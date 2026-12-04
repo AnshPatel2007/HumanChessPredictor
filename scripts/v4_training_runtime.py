@@ -1,7 +1,6 @@
 """Pace the verified WP-15 operations at their natural work boundaries."""
 
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from queue import SimpleQueue
 from time import monotonic, sleep
@@ -84,11 +83,18 @@ def paced_engines(count, path, settings, control, window, factory):
             available.put(engine)
 
     def schedule(items):
-        source, pending = iter(items), deque()
+        source = iter(items)
+        active, ready = {}, {}
+        submitted = emitted = 0
         remaining = True
         halted = None
-        while remaining or pending:
-            while remaining and len(pending) < min(count, control.read()["cpu_workers"]):
+        buffer_limit = 2 * count
+        while remaining or active or ready:
+            for future in tuple(active):
+                if future.done():
+                    ready[active.pop(future)] = future
+            while (remaining and len(active) < min(count, control.read()["cpu_workers"])
+                   and submitted - emitted < buffer_limit):
                 try:
                     window.check(8)
                 except HeavyWindowClosed as error:
@@ -101,12 +107,21 @@ def paced_engines(count, path, settings, control, window, factory):
                     remaining = False
                     break
                 control.mark(1)
-                pending.append(executor.submit(analyze, item))
-            if pending and pending[0].done():
-                yield pending.popleft().result()
-            elif remaining or pending:
-                control.progress.write(pacing_wait=bool(control.delay()))
-                control.sleep(.075)
+                active[executor.submit(analyze, item)] = submitted
+                submitted += 1
+            if emitted in ready:
+                future = ready.pop(emitted)
+                emitted += 1
+                yield future.result()
+                continue
+            if remaining or active:
+                delay = control.delay()
+                control.progress.write(pacing_wait=bool(delay))
+                timeout = min(.075, delay) if delay > 0 else .075
+                if active:
+                    wait(tuple(active), timeout=timeout, return_when=FIRST_COMPLETED)
+                else:
+                    control.sleep(timeout)
         if halted is not None:
             raise halted
 

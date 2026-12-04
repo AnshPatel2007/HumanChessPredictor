@@ -27,7 +27,8 @@ BOOTSTRAP_CODE = ("cp4/__init__.py", "cp4/common/__init__.py")
 
 
 def _git(*args, check=True):
-    result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=check)
+    result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=check,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return result.stdout if result.returncode == 0 else None
 
 

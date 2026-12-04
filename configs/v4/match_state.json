@@ -11,6 +11,10 @@
     "9": {
       "gukesh": 3.0,
       "sindarov": 5.0
+    },
+    "10": {
+      "gukesh": 3.5,
+      "sindarov": 5.5
     }
   },
   "results": {
@@ -22,6 +26,11 @@
     "8": {
       "white": "gukesh",
       "black": "sindarov",
+      "result": "1/2-1/2"
+    },
+    "9": {
+      "white": "sindarov",
+      "black": "gukesh",
       "result": "1/2-1/2"
     }
   },
@@ -36,6 +45,12 @@
       "pgn": "data/v4/raw/wcc/round08_K9grUNXr_20261203T163456_504142Z.pgn",
       "sha256": "620a93bb8865ab5d6d9211d6d820183d7d7630a984f72527afc0aad088b73156",
       "url": "https://lichess.org/api/broadcast/round/K9grUNXr.pgn",
+      "license": "CC BY-SA 4.0 (Lichess broadcast)"
+    },
+    "9": {
+      "pgn": "data/v4/raw/wcc/round09_gBI5kKDi_20261204T180510_063093Z.pgn",
+      "sha256": "36a50fc3f618044e6d688a4fc53af63478f40dbc1a7543785913b8da76dc1594",
+      "url": "https://lichess.org/api/broadcast/round/gBI5kKDi.pgn",
       "license": "CC BY-SA 4.0 (Lichess broadcast)"
     }
   }

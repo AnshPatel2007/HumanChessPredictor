@@ -100,6 +100,7 @@ class Console:
         self.lock = Lock()
         self.started = None
         self.cached_model = None
+        self.cached_evaluations = None
 
     def runs(self):
         base = self.data / "runs/v4_scale_population"
@@ -110,25 +111,102 @@ class Console:
                 rows.append((path.parent, metadata, status))
         return rows
 
-    def model_history(self, selected):
-        key = selected[2].get("model_id") if selected else None
+    @staticmethod
+    def file_time(path):
+        try:
+            return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+        except OSError:
+            return None
+
+    @staticmethod
+    def newest(paths):
+        available = []
+        for path in paths:
+            try:
+                available.append((path.stat().st_mtime_ns, path))
+            except OSError:
+                continue
+        return [path for _, path in sorted(available, reverse=True)]
+
+    def model_history(self, worker):
+        # Progress retains previous fields across stages. A stale model_id is not
+        # proof that fitting is active during feature extraction.
+        task = worker[2] if worker else {}
+        fitting = task.get("stage") == "Population model training" and task.get("state") == "running"
+        key = task.get("model_id") if fitting else None
         model_root = self.data / "models/population"
-        if key and re.fullmatch(r"[A-Za-z0-9-]+", key):
-            report = document(model_root / key / "result.json")
-            if report:
-                return {"model": key, "source": "Completed model", "rows": report["history"]}
-            active = document(model_root / key / "managed_metrics.json")
-            return {"model": key, "source": "Current model", "rows": active.get("history", [])}
+        if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9-]+", key):
+            directory = model_root / key
+            report_path = directory / "result.json"
+            report = document(report_path)
+            path = report_path if report else directory / "managed_metrics.json"
+            record = report or document(path)
+            return {"model": key, "source": "Completed model" if report else "Current fitting model",
+                    "rows": record.get("history", []), "updated": self.file_time(path),
+                    "selected": record.get("selected"), "split": "POP-VAL (WP-15 tuning)",
+                    "training_positions": report.get("training_positions"), "fitting": fitting}
         stamp = monotonic()
-        if self.cached_model and stamp - self.cached_model[0] < 20:
+        if self.cached_model and stamp - self.cached_model[0] < 10:
             return self.cached_model[1]
-        paths = list(model_root.glob("*/result.json"))
-        if not paths:
-            return {"model": None, "source": None, "rows": []}
-        path = max(paths, key=lambda item: item.stat().st_mtime_ns)
-        result = document(path)
-        value = {"model": result.get("model_id"), "source": "Last completed model", "rows": result.get("history", [])}
+        paths = self.newest(model_root.glob("*/result.json"))
+        value = {"model": None, "source": None, "rows": [], "fitting": False}
+        for path in paths:
+            result = document(path)
+            if not result.get("history"):
+                continue
+            value = {"model": result.get("model_id", path.parent.name), "source": "Last completed individual model",
+                     "rows": result["history"], "updated": self.file_time(path), "selected": result.get("selected"),
+                     "training_positions": result.get("training_positions"), "fitting": False}
+            break
         self.cached_model = stamp, value
+        return value
+
+    def evaluations(self):
+        # Read only small JSON reports, never model weights or prediction parquet.
+        # Keep completed study metrics distinct from single-model epoch histories.
+        stamp = monotonic()
+        if self.cached_evaluations and stamp - self.cached_evaluations[0] < 10:
+            return self.cached_evaluations[1]
+        s1 = self.newest((self.data / "reports").glob("S1_*.json"))
+        studies = self.newest((self.data / "wp15").glob("*/stage_*/studies/*/result.json"))
+        stages = self.newest((self.data / "wp15").glob("*/stage_*/report.json"))
+        paths = self.newest([*s1[:12], *studies[:20], *stages[:12]])
+        history = []
+        player_reports = []
+        for path in paths:
+            report = document(path)
+            if not report:
+                continue
+            updated = self.file_time(path)
+            source = path.relative_to(self.data).as_posix()
+            if path.name.startswith("S1_") and isinstance(report.get("ensembles"), dict):
+                entry = {"label": "S1 · " + str(report.get("winning_family", "ensemble")),
+                         "type": "S1 development", "source": source, "updated": updated,
+                         "positions": None, "gate": report.get("gate"), "splits": report["ensembles"],
+                         "means": report.get("results", {}), "players": report.get("per_player", {})}
+                if any(entry["players"].values()):
+                    player_reports.append(entry)
+            else:
+                stage = path.name == "report.json"
+                study = report.get("leader", {}) if stage else report
+                scores = study.get("scores", {})
+                if not scores:
+                    continue
+                entry = {"label": study.get("identity", {}).get("label", path.parent.name),
+                         "type": "WP-15 stage leader" if stage else "WP-15 experimental study",
+                         "source": source, "updated": updated, "positions": study.get("positions"),
+                         "gate": report.get("gate") if stage else None,
+                         "splits": {k: v.get("ensemble", {}) for k, v in scores.items()},
+                         "means": {k: v.get("mean", {}) for k, v in scores.items()}, "players": {}}
+            if entry["splits"]:
+                history.append(entry)
+        # Always retain the latest valid S1 player report even after many WP-15 studies.
+        recent = history[:24]
+        latest_s1 = next((entry for entry in history if entry["type"] == "S1 development"), None)
+        if latest_s1 and latest_s1 not in recent:
+            recent.append(latest_s1)
+        value = {"history": recent, "latest_players": player_reports[0] if player_reports else None}
+        self.cached_evaluations = stamp, value
         return value
 
     def milestones(self, plans):
@@ -189,7 +267,7 @@ class Console:
                 "applied_mode": worker[2].get("applied_mode") if worker else None,
                 "automatic_dispatch": bool(queue), "blackout_round": blocked["round"] if blocked else None,
                 "deadline": deadline.isoformat() if deadline else None, "data_time": datetime.now(timezone.utc).isoformat(),
-                "hardware": self.hardware.snapshot(), "metrics": self.model_history(worker or last_worker), "logs": logs}
+                "hardware": self.hardware.snapshot(), "metrics": self.model_history(worker), "evaluations": self.evaluations(), "logs": logs}
 
     def update(self, request):
         with self.lock:

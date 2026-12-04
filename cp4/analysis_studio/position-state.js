@@ -12,6 +12,17 @@ export function exactPosition(tree, node) {
   return node.position_key || JSON.stringify([tree.root, lineTo(node, tree), node.fen]);
 }
 
+export function clockReading(recorded, estimate, now, disconnectedAt = null) {
+  const baseline = {seconds: Math.round(recorded), state: "recorded"};
+  if (!estimate) return baseline;
+  const {anchor_epoch: anchor, last_snapshot_epoch: snapshot, stale_after_seconds: staleAfter} = estimate;
+  if (![anchor, snapshot, staleAfter, now].every(Number.isFinite) || snapshot < anchor || staleAfter <= 0) return baseline;
+  const deadline = Math.min(snapshot + staleAfter, disconnectedAt ?? Infinity);
+  const elapsed = Math.max(0, Math.min(now, deadline) - anchor);
+  return {seconds: Math.max(0, Math.ceil(recorded - elapsed)),
+    state: now >= deadline ? "stale" : "estimated"};
+}
+
 export function playedComparison(node, analysis, records, policy) {
   if (!node.played) return {};
   const receipt = records?.find((row) => row.node === node.id && row.position_key === node.position_key &&

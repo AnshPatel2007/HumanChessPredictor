@@ -11,8 +11,10 @@ import chess
 import chess.pgn
 import chess.svg
 
+from chess_dashboard_v3 import epoch, live_clock_state, snapshot_clocks
 from cp4.common import guard
 from cp4.common.hashing import sha256_file, sha256_obj
+from cp4.common.journal import HashChainedJournal
 from cp4.common.paths import DATA
 from cp4.eval.v3_live import timestamp
 from cp4.features.context import material
@@ -370,6 +372,18 @@ class LiveGames:
         self.cached_stamp = None
         self.cached_value = None
 
+    def receipt_time(self, state, moves):
+        """Use the original public receipt when the predictor starts a new session."""
+        path = self.status.parent / f"round{state['round']:02}_receipts.jsonl"
+        try:
+            if not path.is_file() or not HashChainedJournal.verify(path)[0]:
+                return None
+            return next((epoch(row.get("ts_utc")) for row in ready_events(path)
+                         if row.get("round_id") == state["round_id"] and row.get("moves") == moves
+                         and row.get("result") == "*"), None)
+        except (OSError, ValueError):
+            return None
+
     def get(self):
         state = json_file(self.status)
         session = state.get("session") or ""
@@ -417,6 +431,8 @@ class LiveGames:
         moves = []
         while len(moves) in played:
             moves.append(played[len(moves)])
+        clock_tags, snapshot = snapshot_clocks(path, rows, start, config, moves)
+        clocks.update(clock_tags)
         live_report = json_file(path.with_name("live_report.json"))
         final = live_report.get("context_extension", {}).get("observed_final_result", "*")
         archived = json_file(report_path)
@@ -479,11 +495,22 @@ class LiveGames:
             nodes[name] = node
         latest = str(len(moves))
         review = next((key for key, node in reversed(nodes.items()) if node.get("analysis") and node["comparison"]), latest)
+        clock = None
+        node = nodes[latest]
+        if state["phase"] in {"predicting", "awaiting forecast"} and node.get("analysis"):
+            clock = live_clock_state(rows, config, live_report, moves, node["clocks"], snapshot,
+                                     {len(moves): {"prediction": node["analysis"]}})
+            if clock:
+                original = self.receipt_time(state, moves)
+                if original is not None:
+                    clock["anchor_epoch"] = min(clock["anchor_epoch"], original)
+                clock["position_key"] = node["position_key"]
         headers = {"Event": "FIDE World Chess Championship", "Round": str(state["round"]),
                    "White": players["white"]["name"], "Black": players["black"]["name"], "Result": final}
         return {"root": STANDARD_FEN, "root_id": "0", "nodes": nodes, "headers": headers,
                 "round": state["round"], "round_id": state["round_id"], "phase": state["phase"], "message": state.get("message"),
-                "next_round": state.get("next_round"), "latest": latest, "review": review, "result": final, "players": players, "pipeline": pipeline,
+                "next_round": state.get("next_round"), "latest": latest, "review": review, "result": final, "players": players,
+                "pipeline": pipeline, "live_clock": clock,
                 "clocks": {"white": next((value for ply, value in reversed(clocks.items()) if ply % 2 == 0 and value is not None), None),
                            "black": next((value for ply, value in reversed(clocks.items()) if ply % 2 == 1 and value is not None), None)},
                 "accuracy": evidence.get("metrics", {}), "scores": list(strict.values()),

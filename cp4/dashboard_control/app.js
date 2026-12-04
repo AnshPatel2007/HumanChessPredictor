@@ -7,6 +7,7 @@ const percent = (n, decimals = 0) => Number.isFinite(n) ? n.toFixed(decimals) + 
 const time = (value) => new Date(value).toLocaleString("en-US", {timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) + " CT";
 let snapshot, draft, dirty = false, writing = false, selection = "logs", logText;
 let cleanNotice = "";
+let selectedEvaluation = "";
 
 function duration(seconds) {
   if (!Number.isFinite(seconds)) return "—";
@@ -96,9 +97,45 @@ function charts() {
   const last = rows.at(-1);
   text("accuracy-value", percent(last?.top1 * 100, 2));
   text("loss-value", Number.isFinite(last?.train_loss) ? last.train_loss.toFixed(4) : "—");
-  text("accuracy-detail", last ? `Epoch ${last.epoch} · Top-3 ${percent(last.top3 * 100, 1)} · Top-5 ${percent(last.top5 * 100, 1)}` : "");
+  const best = rows.filter(row => Number.isFinite(row.top1)).reduce((a, b) => !a || b.top1 > a.top1 ? b : a, null);
+  text("accuracy-detail", last ? `Epoch ${last.epoch} · Top-3 ${percent(last.top3 * 100, 1)} · Top-5 ${percent(last.top5 * 100, 1)} · Best observed Top-1 ${percent(best?.top1 * 100, 2)}` : "");
+  text("metric-updated", snapshot.metrics.updated ? "Saved " + time(snapshot.metrics.updated) : "Waiting for validation");
+  text("metric-state", [snapshot.metrics.fitting ? "Updates after each completed validation epoch." : "No active fit reported; showing historical metrics. Extraction does not update model weights.", snapshot.metrics.split, Number.isFinite(snapshot.metrics.training_positions) ? count(snapshot.metrics.training_positions) + " training positions" : null, snapshot.metrics.selected ? "Selected checkpoint: epoch " + snapshot.metrics.selected.epoch : null].filter(Boolean).join(" · "));
   draw("accuracy", rows, ["top1"], (value) => percent(value * 100, 1), ["#d5f88b"]);
   draw("loss", rows, ["train_loss", "log_loss"], (value) => value.toFixed(2), ["#d5f88b", "#8bbafa"]);
+}
+
+function evaluationTable(id, rows, empty, columns) {
+  const body = el(id);
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.colSpan = columns; td.textContent = empty; tr.append(td); body.append(tr);
+  }
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (const value of row) {
+      const td = document.createElement("td"); td.textContent = value; tr.append(td);
+    }
+    body.append(tr);
+  }
+}
+
+function evaluations() {
+  if (!snapshot) return;
+  const data = snapshot.evaluations || {}, history = data.history || [], select = el("evaluation-select");
+  const options = [new Option("Follow latest completed evaluation", ""), ...history.map(r => new Option(`${r.type} · ${r.label} · ${r.updated ? time(r.updated) : "Unknown date"}`, r.source))];
+  if (selectedEvaluation && !history.some(r => r.source === selectedEvaluation)) selectedEvaluation = "";
+  select.replaceChildren(...options); select.value = selectedEvaluation;
+  const report = history.find(r => r.source === selectedEvaluation) || history[0];
+  const number = v => Number.isFinite(v) ? v.toFixed(4) : "—";
+  const pct = v => percent(Number.isFinite(v) ? v * 100 : NaN, 2);
+  text("evaluation-source", report ? `${report.type} · ${report.label}` : "No saved evaluation available");
+  text("evaluation-meta", report ? [report.updated ? "Saved " + time(report.updated) : null, Number.isFinite(report.positions) ? count(report.positions) + " training positions" : null, report.gate ? "Gate: " + report.gate : null, report.source].filter(Boolean).join(" · ") : "");
+  evaluationTable("evaluation-rows", Object.entries(report?.splits || {}).map(([split, m]) => [split, count(m.n), pct(m.top1), pct(report.means?.[split]?.top1), pct(m.top3), pct(m.top5), number(m.log_loss), pct(m.ece)]), "No completed evaluation yet", 8);
+  const players = report && Object.values(report.players || {}).some(v => v.length) ? report : data.latest_players;
+  text("player-source", players ? `Historical player metrics · ${players.label} · ${players.updated ? time(players.updated) : "Unknown date"} · ${players.source}` : "No saved player breakdown available");
+  evaluationTable("player-rows", Object.entries(players?.players || {}).flatMap(([split, rows]) => rows.map(p => [split, p.player, count(p.n), pct(p.top1), pct(p.dsc_top1)])), "Waiting for player-specific evaluation", 5);
 }
 
 function renderLog() {
@@ -178,6 +215,7 @@ function render(data) {
   text("model-source", data.metrics.source ? [data.metrics.source, data.metrics.model].filter(Boolean).join(" · ") : "Epoch validation");
   text("last-updated", "Updated " + time(data.data_time));
   charts();
+  evaluations();
   renderLog();
 }
 
@@ -246,6 +284,7 @@ for (const button of document.querySelectorAll("[data-action]")) button.addEvent
 el("all-logs").addEventListener("click", () => { selection = "logs"; renderLog(); });
 el("errors").addEventListener("click", () => { selection = "errors"; renderLog(); });
 el("follow").addEventListener("change", () => { logText = undefined; renderLog(); });
+el("evaluation-select").addEventListener("change", event => { selectedEvaluation = event.target.value; evaluations(); });
 new ResizeObserver(charts).observe(el("metrics"));
 async function refresh() {
   if (!writing) await readStatus();

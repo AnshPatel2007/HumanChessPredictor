@@ -7,7 +7,9 @@ from urllib.request import Request, urlopen
 import chess
 import pytest
 
+from cp4.common.hashing import sha256_file
 from cp4.common.io import append_jsonl_fsync, atomic_write_json
+from cp4.common.journal import HashChainedJournal
 from scripts import v4_analysis_studio as http
 from scripts import v4_studio_data as studio
 from scripts.v4_studio_engine import Analyzer, QUICK_NODES
@@ -154,6 +156,47 @@ def test_live_ignores_forecasts_whose_fen_differs_from_the_board(tmp_path, monke
     assert not live["accuracy"]
 
 
+def test_restarted_live_clock_recovers_verified_pgn_tags_and_keeps_first_receipt(tmp_path, monkeypatch):
+    session = "live_20261204T150000_000000Z"
+    log = tmp_path / session / "events.jsonl"
+    log.parent.mkdir()
+    pg = log.parent / "snapshot_000001.pgn"
+    pg.write_text('[Round "9"]\n[White "Javokhir Sindarov"]\n[WhiteFideId "14205483"]\n'
+                  '[Black "Gukesh D"]\n[BlackFideId "46616543"]\n[Result "*"]\n\n'
+                  '1. e4 {[%clk 1:59:50]} e5 {[%clk 1:58:11]} 2. Nf3 {[%clk 1:59:00]} *\n', encoding="utf-8")
+    moves = ["e2e4", "e7e5", "g1f3"]
+    board = chess.Board()
+    for uci in moves:
+        board.push_uci(uci)
+    candidates = [{"uci": move.uci(), "v1": 1 / board.legal_moves.count(), "dsc": 1 / board.legal_moves.count()}
+                  for move in board.legal_moves]
+    state = {"phase": "predicting", "round": 9, "round_id": "game9", "session": session}
+    status = tmp_path / "status.json"
+    atomic_write_json(status, state)
+    monkeypatch.setattr(studio.scorer, "strict_scores", lambda *_: {})
+    snapshot_time = "2026-12-04T15:00:10+00:00"
+    for event in (
+        {"type": "config", "mode": "live", "round": 9, "round_id": "game9", "poll_seconds": 15},
+        {"type": "snapshot", "file": pg.name, "received_utc": snapshot_time, "sha256": sha256_file(pg)},
+        {"type": "game_start", "white": "sindarov", "black": "gukesh"},
+        *({"type": "skipped_already_received", "ply": ply, "actual_uci": move} for ply, move in enumerate(moves)),
+        {"type": "prediction", "ply": len(moves), "player": "gukesh", "fen": board.fen(),
+         "candidates": candidates, "stockfish_top5": []},
+    ):
+        append_jsonl_fsync(log, event)
+    first = "2026-12-04T14:55:00+00:00"
+    HashChainedJournal(tmp_path / "round09_receipts.jsonl").append(
+        {"round_id": "game9", "ts_utc": first, "moves": moves, "result": "*"})
+    live = studio.LiveGames(status, tmp_path, tmp_path).get()
+    assert live["nodes"]["3"]["clocks"] == {"white": 7140, "black": 7091}
+    clock = live["live_clock"]
+    assert clock["side"] == "black" and clock["position_key"] == live["nodes"]["3"]["position_key"]
+    assert clock["anchor_epoch"] == studio.epoch(first) and clock["last_snapshot_epoch"] == studio.epoch(snapshot_time)
+    assert live["scorecard"]["records"] == []
+    atomic_write_json(status, {**state, "phase": "finishing"})
+    assert studio.LiveGames(status, tmp_path, tmp_path).get()["live_clock"] is None
+
+
 def test_local_http_routes_authorize_board_changes_and_return_current_positions(tmp_path):
     live = studio.LiveGames(tmp_path / "status", tmp_path, tmp_path)
     with http.serve(0, live=live) as server:
@@ -161,6 +204,8 @@ def test_local_http_routes_authorize_board_changes_and_return_current_positions(
         thread.start()
         origin = f"http://127.0.0.1:{server.server_port}"
         try:
+            with urlopen(origin + "/api/supervisor", timeout=3) as response:
+                assert json.load(response)["phase"] == "waiting"
             with urlopen(origin + "/api/live", timeout=3) as response:
                 data = json.load(response)
                 stamp = response.headers["ETag"]

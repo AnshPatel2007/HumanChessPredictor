@@ -17,7 +17,7 @@ if __name__ == "__main__":
 
 from cp4.common.hashing import sha256_bytes
 from cp4.common.paths import ROOT
-from scripts.v4_studio_data import LiveGames, export_study, import_study, position, replay, take_move, view
+from scripts.v4_studio_data import LiveGames, export_study, import_study, json_file, position, replay, take_move, view
 from scripts.v4_studio_engine import Analyzer, Busy
 
 
@@ -85,6 +85,9 @@ def serve(port, live=None, engine=None, *, assets=ASSETS):
                 return self.send(400, {"error": "Open the local workspace on loopback."})
             path = urlsplit(self.path).path
             try:
+                if path == "/api/supervisor":
+                    status = json_file(live.status)
+                    return self.send(200, status or {"phase": "waiting", "message": "Waiting for the championship supervisor."})
                 if path == "/api/live":
                     raw = json.dumps(live.get(), allow_nan=False).encode("utf-8")
                     etag = '"' + sha256_bytes(raw) + '"'

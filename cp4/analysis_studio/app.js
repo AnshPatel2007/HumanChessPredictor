@@ -1,5 +1,5 @@
 import {Board, COLORS, pieceElement, pieceName} from "/board.js";
-import {cachedAnalysis, exactPosition, lineTo as historyLine, playedComparison, refreshLive} from "/position-state.js";
+import {cachedAnalysis, clockReading, exactPosition, lineTo as historyLine, playedComparison, refreshLive} from "/position-state.js";
 import {renderScorecard} from "/scorecard.js";
 import {openPlayerAnalysis} from "/players.js";
 
@@ -30,6 +30,7 @@ const prefs = {...defaults, ...storedPrefs, layers: {...defaults.layers, ...stor
 let focusBoard = false;
 let mode = "live", live = null, etag = "", follow = true, liveCursor = "0", sandboxCursor = stored.cursor ?? sandbox?.anchor;
 let connected = false, selectedTab = "moves", annotated = false, color = "rose";
+let feedDisconnectedAt = null;
 let busy = false, request = null, activeAnalysis = null, resolvePromotion = null, graphPoints = [], displayedBars = null;
 const branchOpen = new Set();
 const engineResults = new Map();
@@ -128,30 +129,48 @@ function renderPlayer(id, side, turn, material) {
   const name = details?.name || (mode === "sandbox" ? names[assigned] : side === "white" ? "White" : "Black");
   const initials = name.split(" ").map((part) => part[0]).slice(0, 2).join("");
   const rating = details?.rating || (mode === "sandbox" ? sandbox.ratings?.[assigned] : null);
-  const label = `${side === "white" ? "White" : "Black"}${rating ? " · " + rating : ""}`;
-  const clock = current()?.clocks?.[side];
-  if (!changed(id, [name, side, label, turn, material, clock])) return;
+  const label = side === "white" ? "White" : "Black";
+  const hasClock = Number.isFinite(current()?.clocks?.[side]);
+  if (!changed(id, [name, side, rating, turn, material, hasClock])) return;
   el(id).dataset.side = side;
   el(id).classList.toggle("has-turn", turn === side[0]);
-  const elements = [nodeElement("span", initials, "monogram"), nodeElement("span", name, "player-name"), nodeElement("span", label, "rating")];
+  const colorLabel = nodeElement("span", label, "rating");
+  if (rating) colorLabel.append(nodeElement("span", " · " + rating, "elo"));
+  const marker = nodeElement("span", initials, "monogram");
+  marker.setAttribute("aria-hidden", "true");
+  const elements = [marker, nodeElement("span", name, "player-name"), colorLabel];
   if (material > 0) {
     const balance = nodeElement("span", "+" + material, "material");
     balance.title = "Material advantage in pawn units";
     elements.push(balance);
   }
-  if (Number.isFinite(clock)) {
-    const seconds = Math.round(clock);
-    const display = `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-    const time = nodeElement("time", display, "clock");
-    time.title = current().clock_inherited ? "Clock carried over from the recorded game" : "Recorded clock at this position";
-    elements.push(time);
-  }
+  if (hasClock) elements.push(nodeElement("time", "", "clock"));
   if (turn === side[0]) {
     const indicator = nodeElement("span", "To move", "turn-indicator");
     indicator.title = "Side to move";
     elements.push(indicator);
   }
   el(id).replaceChildren(...elements);
+}
+
+function renderClocks() {
+  const node = current();
+  if (!node) return;
+  const clock = live?.live_clock;
+  const estimate = mode === "live" && follow && live.result === "*" && node.id === live.latest &&
+    clock?.position_key === node.position_key ? clock : null;
+  const now = Date.now() / 1000;
+  for (const id of ["match-white", "match-black", "player-top", "player-bottom"]) {
+    const player = el(id), time = player.querySelector(".clock"), side = player.dataset.side;
+    if (!time) continue;
+    const {seconds, state} = clockReading(node.clocks[side], estimate?.side === side ? estimate : null, now, feedDisconnectedAt);
+    const display = `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    const label = state === "estimated" ? "Estimated broadcast clock" : state === "stale" ? "Clock estimate paused while waiting for the feed" :
+      node.clock_inherited ? "Clock carried over from the recorded game" : "Recorded clock at this position";
+    if (time.textContent !== display) time.textContent = display;
+    if (time.title !== label) time.title = label;
+    if (time.dataset.clockState !== state) time.dataset.clockState = state;
+  }
 }
 
 const board = new Board(el("board"), el("arrows"), {
@@ -322,6 +341,7 @@ function renderBoard() {
   text("match-line", recent.map((m, i) => (m.side === "w" ? m.number + ". " : !i ? m.number + "… " : "") + m.san).join("  ") || "Starting position");
   renderPlayer("player-top", upper, turn, upper === "white" ? whiteBalance : -whiteBalance);
   renderPlayer("player-bottom", prefs.flip ? "black" : "white", turn, prefs.flip ? -whiteBalance : whiteBalance);
+  renderClocks();
   const parent = study().nodes[node.parent], predictions = analysis?.[prefs.policy] || [];
   board.set({node, key: boardKey(node), parentKey: parent && boardKey(parent), flip: prefs.flip, coordinates: prefs.coordinates, layers: prefs.layers,
     notes: drawingsFor(node), model: predictions[0]?.uci, alternatives: predictions.slice(1, 3).map((move) => move.uci), engine: analysis?.engine?.[0]?.uci,
@@ -893,12 +913,15 @@ async function readLive() {
       live = data;
       etag = response.headers.get("ETag") || "";
       connected = true;
+      feedDisconnectedAt = null;
       if (mode === "live") render();
     } else if (!connected) {
       connected = true;
+      feedDisconnectedAt = null;
       if (mode === "live") render();
     }
   } catch {
+    if (connected) feedDisconnectedAt = Date.now() / 1000;
     connected = false;
     if (mode === "live") render();
   }
@@ -979,6 +1002,18 @@ for (const [id, callback] of Object.entries({
   flip: toggleFlip, annotation: toggleNotes, "clear-notes": () => { notes[keyFor()] = []; storeWork(); renderBoard(); },
   "analyze-now": () => scheduleAnalysis(true), "open-settings": () => el("settings-dialog").showModal(),
   "open-file": openFiles,
+  "open-status": async () => {
+    text("status-message", "Loading status…");
+    el("status-dialog").showModal();
+    try {
+      const response = await fetch("/api/supervisor", {cache: "no-store"});
+      if (!response.ok) throw Error("Championship status is unavailable.");
+      const status = await response.json();
+      text("status-message", [status.round && "Game " + status.round, status.message].filter(Boolean).join(" · "));
+    } catch {
+      text("status-message", "Championship status is unavailable.");
+    }
+  },
   shortcuts: () => el("help-dialog").showModal(),
   "tab-moves": () => { selectedTab = "moves"; render(); },
   "tab-lines": () => { selectedTab = "lines"; render(); },
@@ -1175,3 +1210,6 @@ document.addEventListener("keydown", (event) => {
 
 applyPrefs();
 readLive();
+setInterval(() => {
+  if (mode === "live" && follow && live?.live_clock && !document.hidden) renderClocks();
+}, 250);

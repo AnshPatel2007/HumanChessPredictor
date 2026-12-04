@@ -25,7 +25,6 @@
     <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4 5v5h5M4.5 10a8 8 0 1 1 .5 6"/></symbol>
     <symbol id="icon-engine" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3m3 3h3m-3 6h3M9 18v3m6-3v3M3 9h3m-3 6h3"/><rect x="10" y="10" width="4" height="4"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
-    <symbol id="icon-external" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
     <symbol id="icon-pen" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4zm10-10 4 4"/></symbol>
     <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
     <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20 14a8.5 8.5 0 0 1-10-11A9 9 0 1 0 20 14z"/></symbol>
@@ -41,7 +40,6 @@
         <button id="open-file" title="Open, import, or export a study"><svg class="ui-icon" aria-hidden="true"><use href="#icon-files"></use></svg><span>Study files</span></button>
       </nav>
       <button type="button" id="player-analysis" class="profiles-link" title="Player profiles">Player profiles <svg class="ui-icon" aria-hidden="true"><use href="#icon-players"></use></svg></button>
-      <div class="side-links"><a href="http://127.0.0.1:8768/"><svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg> Training</a></div>
     </div>
   </header>
   <main class="shell" id="workspace">
@@ -175,10 +173,13 @@
     </div>
     <footer><span>Local spectator analysis</span><div class="footer-actions">
       <button id="manual-entry" class="quiet" title="Continue from the last verified position when the feed is unavailable" disabled>Manual entry</button>
-      <a class="mobile-training" href="http://127.0.0.1:8768/">Training</a>
-      <a href="http://127.0.0.1:8767/">Championship status</a>
+      <button id="open-status" class="quiet">Championship status</button>
     </div></footer>
   </main>
+  <dialog id="status-dialog" aria-labelledby="status-title">
+    <form method="dialog" class="dialog-header"><h2 id="status-title">Championship status</h2><button class="icon" aria-label="Close championship status">×</button></form>
+    <p id="status-message" role="status"></p>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog" class="dialog-header"><h2 id="settings-title">Analysis settings</h2><button class="icon" aria-label="Close settings">×</button></form>
     <div class="setting-grid">

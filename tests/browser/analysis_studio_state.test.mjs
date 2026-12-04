@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {cachedAnalysis, playedComparison, refreshLive} from "../../cp4/analysis_studio/position-state.js";
+import {cachedAnalysis, clockReading, playedComparison, refreshLive} from "../../cp4/analysis_studio/position-state.js";
 
 const analysis = {fen: "exact FEN", engine: [{centipawns: -20}], v1: [{uci: "e2e4"}], dsc: [{uci: "d2d4"}],
   wdl: [.06, .78, .16], wdl_source: "Human outcome model", recorded_at: "2026-12-03T16:00:00Z"};
+
+test("a live clock counts from first receipt, holds when stale and never goes below zero", () => {
+  const estimate = {anchor_epoch: 100, last_snapshot_epoch: 130, stale_after_seconds: 45};
+  assert.deepEqual(clockReading(90, estimate, 140), {seconds: 50, state: "estimated"});
+  assert.deepEqual(clockReading(90, {...estimate, last_snapshot_epoch: 140}, 141), {seconds: 49, state: "estimated"});
+  assert.deepEqual(clockReading(90, estimate, 180), {seconds: 15, state: "stale"});
+  assert.deepEqual(clockReading(90, estimate, 150, 140), {seconds: 50, state: "stale"});
+  assert.deepEqual(clockReading(20, estimate, 140), {seconds: 0, state: "estimated"});
+  assert.deepEqual(clockReading(90, null, 140), {seconds: 90, state: "recorded"});
+});
 
 test("played move uses the selected policy and only the receipt-bound probability", () => {
   const node = {id: "8", position_key: "position", played: {uci: "d2d4"}, comparison: {rank: 2}};

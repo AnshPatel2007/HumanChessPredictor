@@ -427,16 +427,17 @@ class Championship:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8767)
+    parser.add_argument("--headless", action="store_true", help="Publish status through Analysis Studio without opening a separate port.")
     args = parser.parse_args()
     if sys.stdout is None:
         (STATE / "logs").mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = (STATE / "logs" / "service.log").open("a", encoding="utf-8", buffering=1)
     with exclusive_file_lock(STATE / "supervisor.lock"), RunRecord(Path(__file__), vars(args)) as run:
         config = schedule()
-        dashboard = local.serve_dashboard(args.port, STATE / "status.json", guard.LIVE_RUNS)
+        dashboard = None if args.headless else local.serve_dashboard(args.port, STATE / "status.json", guard.LIVE_RUNS)
         try:
             atomic_write_json(STATE / "enabled.json", {"enabled_utc": utc_now().isoformat(), "pid": os.getpid(),
-                                                       "run": display_path(run.path), "port": dashboard.server_port})
+                                                       "run": display_path(run.path), "port": dashboard.server_port if dashboard else None})
             with keep_awake(), requests.Session() as http:
                 supervisor = Championship(run, http)
                 while True:
@@ -448,8 +449,9 @@ def main():
                     sleep(45 if value["phase"] in {"off hours", "rest day", "championship complete", "conditional tiebreak"}
                           else 12)
         finally:
-            dashboard.shutdown()
-            dashboard.server_close()
+            if dashboard is not None:
+                dashboard.shutdown()
+                dashboard.server_close()
 
 
 if __name__ == "__main__":

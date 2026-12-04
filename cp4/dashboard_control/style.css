@@ -767,3 +767,18 @@ section[id] {
     scroll-behavior: auto!important;
   }
 }
+
+
+/* Completed reports are separate from the active epoch charts. */
+.evaluation-panel { padding: 20px; margin-bottom: 22px; min-width: 0; }
+.evaluation-panel h3 { margin: 0; font-size: 1rem; }
+.evaluation-panel label { display: block; font-size: .82rem; color: var(--soft); margin-bottom: 5px; }
+.evaluation-panel select { width: 100%; background: var(--raised); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; padding: 9px; font: inherit; }
+.evaluation-panel .hint { overflow-wrap: anywhere; }
+.evaluation-table-wrap { overflow-x: auto; margin: 10px 0 16px; }
+.evaluation-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .86rem; white-space: nowrap; }
+.evaluation-table th, .evaluation-table td { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.evaluation-table th { font-weight: 500; color: var(--soft); }
+.evaluation-table th:first-child, .evaluation-table td:first-child { text-align: left; }
+.epoch-heading { margin-top: 24px; }
+.epoch-heading h3 { margin: 0; font-size: 1rem; }
