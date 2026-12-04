@@ -87,7 +87,9 @@ export class Board {
   }
 
   set(state) {
+    const before = this.state;
     const changed = !this.state || this.state.key !== state.key || this.state.flip !== state.flip;
+    if (changed) for (const animation of this.pieceMotion ?? []) animation.cancel();
     if (changed) {
       this.selected = null;
       this.preview = null;
@@ -98,6 +100,36 @@ export class Board {
     this.state = state;
     if (reorient) this.makeSquares();
     this.paintSquares();
+    if (before && !reorient && changed) {
+      if (state.parentKey === before.key) this.animateMove(state.node.move.uci, false, before.node.fen);
+      else if (before.parentKey === state.key) this.animateMove(before.node.move.uci, true, before.node.fen);
+    }
+    if (before && before.node.fen !== state.node.fen) this.drop = null;
+  }
+
+  animateMove(uci, reverse, oldFen) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const from = uci.slice(0, 2), to = uci.slice(2, 4);
+    const routes = [[from, to]];
+    const king = this.pieces[reverse ? from : to];
+    if (king?.toLowerCase() === "k" && from[0] === "e" && ["c", "g"].includes(to[0]) && from[1] === to[1]) {
+      routes.push(to[0] === "c" ? ["a" + from[1], "d" + from[1]] : ["h" + from[1], "f" + from[1]]);
+    }
+    this.pieceMotion = [];
+    const step = this.grid.clientWidth / 8;
+    for (const [index, [source, target]] of routes.entries()) {
+      if (!index && !reverse && this.drop?.fen === oldFen && this.drop.uci === uci.slice(0, 4)) continue;
+      const start = this.order.indexOf(reverse ? target : source);
+      const finish = this.order.indexOf(reverse ? source : target);
+      const piece = this.buttons.get(this.order[finish])?.querySelector(".piece");
+      if (!piece || start < 0) continue;
+      const x = (start % 8 - finish % 8) * step;
+      const y = (Math.floor(start / 8) - Math.floor(finish / 8)) * step;
+      this.pieceMotion.push(piece.animate([
+        {transform: "translate(" + x + "px,calc(" + y + "px - 2%))"},
+        {transform: "translateY(-2%)"},
+      ], {duration: 180, easing: "cubic-bezier(.2,.65,.3,1)"}));
+    }
   }
 
   makeSquares() {
@@ -131,14 +163,16 @@ export class Board {
     const from = lastMove?.slice(0, 2), to = lastMove?.slice(2, 4);
     const previewFrom = this.preview?.slice(0, 2), previewTo = this.preview?.slice(2, 4);
     const legal = new Set(node.legal.filter((move) => move.slice(0, 2) === this.selected).map((move) => move.slice(2, 4)));
+    const enPassant = this.pieces[this.selected]?.toLowerCase() === "p" ? node.fen.split(" ")[3] : null;
     this.grid.classList.toggle("annotating", this.state.annotating);
     for (const [index, square] of this.order.entries()) {
       const button = this.buttons.get(square);
       const piece = this.pieces[square];
       const ghostCode = square === previewTo && this.pieces[previewFrom];
       const destination = legal.has(square);
+      const capture = destination && Boolean(piece || square === enPassant);
       const rank = coordinates && index % 8 === 0, file = coordinates && index >= 56;
-      const signature = JSON.stringify([piece, ghostCode, destination, rank, file]);
+      const signature = JSON.stringify([piece, ghostCode, destination, capture, rank, file]);
       button.classList.toggle("last", square === from || square === to);
       button.classList.toggle("checked", square === node.check);
       button.classList.toggle("chosen", square === this.selected);
@@ -155,7 +189,7 @@ export class Board {
       }
       if (destination) {
         const dot = document.createElement("span");
-        dot.className = piece ? "legal-dot capture" : "legal-dot";
+        dot.className = capture ? "legal-dot capture" : "legal-dot";
         children.push(dot);
       }
       for (const [shown, kind, value] of [[rank, "rank", square[1]], [file, "file", square[0]]]) {
@@ -167,7 +201,7 @@ export class Board {
         children.push(label);
       }
       button.replaceChildren(...children);
-      button.setAttribute("aria-label", [square, piece && pieceName(piece), destination && "legal destination"].filter(Boolean).join(", "));
+      button.setAttribute("aria-label", [square, piece && pieceName(piece), destination && (capture ? "legal capture" : "legal destination")].filter(Boolean).join(", "));
     }
     this.draw();
   }
@@ -219,7 +253,7 @@ export class Board {
     if (square && gesture.note) this.handlers.note(gesture.square, square);
     else if (square && gesture.dragging && gesture.square !== square) {
       this.selected = gesture.square;
-      this.choose(square);
+      this.choose(square, true);
     } else if (square) {
       this.buttons.get(square).focus({preventScroll: true});
       this.choose(square);
@@ -234,10 +268,11 @@ export class Board {
     if (id != null && this.grid.hasPointerCapture(id)) this.grid.releasePointerCapture(id);
   }
 
-  choose(square) {
+  choose(square, dragged = false) {
     if (this.state.annotating) return this.handlers.note(square, square);
     const moves = this.state.node.legal.filter((move) => move.slice(0, 4) === this.selected + square);
     if (moves.length) {
+      this.drop = dragged ? {fen: this.state.node.fen, uci: moves[0].slice(0, 4)} : null;
       this.selected = null;
       this.handlers.move(moves);
     } else {
@@ -251,18 +286,31 @@ export class Board {
     const size = this.canvas.clientWidth;
     if (!size) return;
     const ratio = Math.min(2, devicePixelRatio || 1);
-    const {model, engine, layers, notes, color, flip} = this.state;
+    const {model, alternatives, engine, layers, notes, color, flip} = this.state;
     const gestureNote = layers.notes && this.gesture?.note && this.gesture.current ? this.gesture.square + this.gesture.current : null;
-    const key = JSON.stringify([size, ratio, flip, model, engine, layers, notes, color, this.preview, gestureNote]);
+    const key = JSON.stringify([size, ratio, flip, model, alternatives, engine, layers, notes, color, this.preview, gestureNote]);
     if (this.drawn === key) return;
     this.drawn = key;
     if (this.canvas.width !== Math.round(size * ratio)) this.canvas.width = this.canvas.height = Math.round(size * ratio);
     const ctx = this.canvas.getContext("2d");
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, size, size);
-    const overlapping = layers.model && layers.engine && model?.slice(0, 4) === engine?.slice(0, 4);
+    const enginePath = layers.engine ? engine?.slice(0, 4) : null;
+    const overlapping = layers.model && enginePath && model?.slice(0, 4) === enginePath;
+    let overlapsAlternative = false;
+    if (layers.alternatives) {
+      const seen = new Set([model?.slice(0, 4)]);
+      for (const move of alternatives) {
+        const path = move.slice(0, 4);
+        if (seen.has(path)) continue;
+        seen.add(path);
+        const shared = path === enginePath;
+        overlapsAlternative ||= shared;
+        this.arrow(ctx, size, move, "#529dd2", shared ? -.13 : 0, false, .65, .6);
+      }
+    }
     if (layers.model && model) this.arrow(ctx, size, model, "#42d7b4", overlapping ? -.12 : 0, false, .86);
-    if (layers.engine && engine) this.arrow(ctx, size, engine, "#b59af1", overlapping ? .14 : 0, true, .94);
+    if (layers.engine && engine) this.arrow(ctx, size, engine, "#b59af1", overlapping || overlapsAlternative ? .14 : 0, true, .94);
     if (this.preview) this.arrow(ctx, size, this.preview, "#58c8ee", 0, false, .73);
     if (layers.notes) {
       for (const note of notes) this.arrow(ctx, size, note.from + note.to, COLORS[note.color], 0, false, .9);
@@ -270,7 +318,7 @@ export class Board {
     }
   }
 
-  arrow(ctx, size, move, color, offset, dashed, opacity) {
+  arrow(ctx, size, move, color, offset, dashed, opacity, weight = 1) {
     const step = size / 8;
     const point = (square) => {
       const i = this.order.indexOf(square);
@@ -294,10 +342,10 @@ export class Board {
     const ox = -uy * step * offset, oy = ux * step * offset;
     const a = [from[0] + ux * step * .13 + ox, from[1] + uy * step * .13 + oy];
     const b = [to[0] - ux * step * .23 + ox, to[1] - uy * step * .23 + oy];
-    const h = step * .22, w = step * .13;
+    const h = step * .22 * weight, w = step * .13 * weight;
     if (dashed) ctx.setLineDash([step * .10, step * .08]);
     ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(b[0] - ux * h * .7, b[1] - uy * h * .7);
-    ctx.lineWidth = step * (dashed ? .068 : .104);
+    ctx.lineWidth = step * (dashed ? .068 : .104) * weight;
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(...b);

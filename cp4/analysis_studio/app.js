@@ -1,5 +1,7 @@
 import {Board, COLORS, pieceElement, pieceName} from "/board.js";
 import {cachedAnalysis, exactPosition, lineTo as historyLine, refreshLive} from "/position-state.js";
+import {renderScorecard} from "/scorecard.js";
+import {openPlayerAnalysis} from "/players.js";
 
 const el = (id) => document.getElementById(id);
 const text = (id, value) => { if (el(id).textContent !== String(value)) el(id).textContent = value; };
@@ -7,9 +9,9 @@ const percent = (value, digits = 1) => Number.isFinite(value) ? (value * 100).to
 const prefsKey = "cp-analysis-preferences-v1";
 const studyKey = "cp-analysis-workspace-v1";
 const names = {gukesh: "Gukesh D", sindarov: "Javokhir Sindarov"};
-const defaults = {theme: "dark", palette: "slate", size: 100, flip: false, coordinates: true, policy: "v1",
+const defaults = {theme: "dark", palette: "slate", pieces: "etched", size: 100, flip: false, coordinates: true, policy: "v1",
   suggestions: 5, budget: 50000, lines: 3, automatic: true, human: true, white: "gukesh", black: "sindarov",
-  layers: {model: true, engine: true, last: true, notes: true}};
+  layers: {model: true, alternatives: false, engine: true, last: true, notes: true}};
 
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -23,7 +25,9 @@ const stored = load(studyKey, {});
 let sandbox = stored.sandbox?.nodes?.[stored.sandbox.anchor] ? stored.sandbox : null;
 const studies = new Map(Object.entries(stored.studies || {}));
 const notes = stored.notes && typeof stored.notes === "object" ? stored.notes : {};
-const prefs = {...defaults, ...load(prefsKey, {})};
+const storedPrefs = load(prefsKey, {});
+const prefs = {...defaults, ...storedPrefs, layers: {...defaults.layers, ...storedPrefs.layers}};
+let focusBoard = false;
 let mode = "live", live = null, etag = "", follow = true, liveCursor = "0", sandboxCursor = stored.cursor ?? sandbox?.anchor;
 let connected = false, selectedTab = "moves", annotated = false, color = "rose";
 let busy = false, request = null, activeAnalysis = null, resolvePromotion = null, graphPoints = [], displayedBars = null;
@@ -72,6 +76,7 @@ function study() { return mode === "live" ? live : sandbox; }
 function current() { return study()?.nodes[mode === "live" ? liveCursor : sandboxCursor]; }
 function namespace() { return mode === "live" ? "live:" + (live?.round_id || "waiting") : "sandbox:" + sandbox?.scope; }
 function keyFor(node = current()) { return namespace() + ":" + node?.id; }
+function boardKey(node) { return keyFor(node) + ":" + exactPosition(study(), node); }
 function drawingsFor(node = current()) { return notes[keyFor(node)] ?? node?.annotations ?? []; }
 
 function sandboxInputs(node) {
@@ -184,13 +189,24 @@ function waitingForAnalysis(node) {
   return !status?.error && (prefs.automatic || !!status);
 }
 
+function outcomePercentages(outcome) {
+  const sum = outcome.reduce((total, value) => total + value, 0);
+  const tenths = outcome.map((value) => 1000 * value / sum);
+  const displayed = tenths.map(Math.floor);
+  const remaining = 1000 - displayed.reduce((total, value) => total + value, 0);
+  const byRemainder = [0, 1, 2].sort((a, b) => (tenths[b] - displayed[b]) - (tenths[a] - displayed[a]));
+  for (const index of byRemainder.slice(0, remaining)) displayed[index]++;
+  return displayed.map((value) => (value / 10).toFixed(1) + "%");
+}
+
 function evaluations(node, analysis) {
   const scope = namespace(), position = exactPosition(study(), node);
   const quick = mode === "sandbox" ? quickResults.get(position) : null;
   const fullScore = analysis?.engine?.[0], best = fullScore || quick?.engine?.[0];
   const quickScore = !fullScore && !!best;
   const probabilities = analysis?.wdl || quick?.wdl;
-  const outcome = probabilities?.length === 3 && probabilities.every(Number.isFinite) ? probabilities : null;
+  const outcome = probabilities?.length === 3 && probabilities.every((value) => Number.isFinite(value) && value >= 0) &&
+    probabilities.some((value) => value > 0) ? probabilities : null;
   const outcomeSource = analysis?.wdl ? analysis.wdl_source : quick?.wdl && "Stockfish WDL from the quick search";
   const waiting = waitingForAnalysis(node);
   const available = !!best && (best.mate != null || Number.isFinite(best.centipawns));
@@ -224,14 +240,15 @@ function evaluations(node, analysis) {
   displayedBars = {scope, position, wdl: !!outcome || keepWdl, eval: available || keepEval};
 
   const labels = ["White win", "Draw", "Black win"];
+  const percentages = outcome && outcomePercentages(outcome);
   for (const [index, segment] of segments.entries()) {
     const value = outcome?.[index] ?? 0;
     if (!keepWdl) segment.style.setProperty("--fraction", value * 100 + "%");
     else if (heldTotal) segment.style.setProperty("--fraction", (100 * heldSegments[index] / heldTotal) + "%");
     segment.firstElementChild.textContent = value >= .045 ? percent(value, 0) : "";
-    segment.title = outcome ? labels[index] + " " + percent(value) : "";
+    segment.title = outcome ? labels[index] + " " + percentages[index] : "";
   }
-  const summary = outcome ? labels.map((label, index) => label + " " + percent(outcome[index])).join(" · ") :
+  const summary = outcome ? labels.map((label, index) => label + " " + percentages[index]).join(" · ") :
     waitingWdl ? "Calculating outcome probabilities…" : "Outcome probabilities unavailable";
   text("outcome-summary", summary);
   bar.title = keepWdl ? summary + " · Previous fill held" : summary;
@@ -278,8 +295,9 @@ function renderBoard() {
   const whiteBalance = pieces.reduce((sum, piece) => sum + (values[piece.toLowerCase()] || 0) * (piece === piece.toUpperCase() ? 1 : -1), 0);
   renderPlayer("player-top", upper, node.result ? null : node.turn, upper === "white" ? whiteBalance : -whiteBalance);
   renderPlayer("player-bottom", prefs.flip ? "black" : "white", node.result ? null : node.turn, prefs.flip ? -whiteBalance : whiteBalance);
-  board.set({node, key: keyFor(node) + ":" + exactPosition(study(), node), flip: prefs.flip, coordinates: prefs.coordinates, layers: prefs.layers,
-    notes: drawingsFor(node), model: analysis?.[prefs.policy]?.[0]?.uci, engine: analysis?.engine?.[0]?.uci,
+  const parent = study().nodes[node.parent], predictions = analysis?.[prefs.policy] || [];
+  board.set({node, key: boardKey(node), parentKey: parent && boardKey(parent), flip: prefs.flip, coordinates: prefs.coordinates, layers: prefs.layers,
+    notes: drawingsFor(node), model: predictions[0]?.uci, alternatives: predictions.slice(1, 3).map((move) => move.uci), engine: analysis?.engine?.[0]?.uci,
     annotating: annotated, color});
   evaluations(node, analysis);
   text("board-position", node.move ? `${node.move.number}${node.move.side === "w" ? "." : "…"} ${node.move.san}` : "Starting position");
@@ -288,7 +306,7 @@ function renderBoard() {
   el("last").disabled = mode === "live" ? node.id === live.latest : !node.children.length;
   el("reset").disabled = node.id === (mode === "sandbox" ? sandbox.anchor : live.latest);
   el("go-live").disabled = !live?.round_id || (mode === "live" && node.id === live.latest);
-  text("go-live", live?.result && live.result !== "*" ? "Latest" : "Go live");
+  text("go-live", mode === "sandbox" ? "Live" : live?.result && live.result !== "*" ? "Latest" : "Go live");
 }
 
 function previewButton(item, uci) {
@@ -310,8 +328,9 @@ function renderForecast() {
     if (!connected) message = "Reconnecting to the public feed";
     else if (node.refreshing || live.feedPending) message = "Refreshing · showing results for this position";
   }
-  if (!message && p?.uci && p.uci === best?.uci) message = "Model and Stockfish agree";
-  text("analysis-context", node.result ? "This position is terminal" :
+  if (!message && p && best) message = p.uci === best.uci ? "Model and Stockfish agree" : "Model and Stockfish prefer different moves";
+  const terminal = node.result === "1/2-1/2" ? "Draw" : node.result === "1-0" ? "White wins" : "Black wins";
+  text("analysis-context", node.result ? (node.check && node.result !== "1/2-1/2" ? "Checkmate · " : "") + terminal :
     [player && player !== side ? `${player} to move` : `${side} to move`, result?.source].filter(Boolean).join(" · "));
   text("analysis-progress", message);
   el("analysis-progress").classList.toggle("working", !!request && !!running);
@@ -357,7 +376,9 @@ function renderForecast() {
     }));
   }
   for (const [index, label] of el("predictions").querySelectorAll(".line-score").entries()) {
-    const score = evalText(linesByMove.get(shown[index].uci));
+    const line = linesByMove.get(shown[index].uci);
+    const score = evalText(line);
+    label.title = line ? "Stockfish after this move · White perspective" : "Explore the move to analyze its position";
     if (label.textContent !== score) label.textContent = score;
   }
   el("predictions-empty").hidden = human.length > 0;
@@ -464,30 +485,8 @@ function markCurrentMove(scroller, node, rebuilt = false) {
 }
 
 function renderAccuracy() {
-  if (!changed("accuracy", [mode, live?.round_id, live?.accuracy, live?.scores])) return;
-  const accuracy = el("accuracy");
-  if (mode !== "live" || !live.accuracy?.n) {
-    accuracy.replaceChildren(nodeElement("p", mode === "live" ? "Accuracy appears as eligible forecasts are revealed." : "Switch to Live game to see scored forecasts."));
-    return;
-  }
-  const metrics = live.accuracy;
-  const rates = nodeElement("div", null, "accuracy-list");
-  for (const [label, value] of [["V1 Top-1", percent(metrics.top1)], ["Forecasts", metrics.n], ["Log loss", metrics.ll?.toFixed(3) ?? "—"]]) {
-    const item = nodeElement("div");
-    item.append(nodeElement("strong", value), nodeElement("span", label));
-    rates.append(item);
-  }
-  const byPlayer = nodeElement("div", null, "player-accuracy");
-  for (const profile of ["gukesh", "sindarov"]) {
-    const forecasts = (live.scores || []).filter((row) => row.player === profile);
-    if (forecasts.length) {
-      const hits = forecasts.filter((row) => row.hit).length;
-      const line = nodeElement("div", null, "player-accuracy-line");
-      line.append(nodeElement("span", names[profile]), nodeElement("strong", `${hits}/${forecasts.length} · ${percent(hits / forecasts.length)}`));
-      byPlayer.append(line);
-    }
-  }
-  accuracy.replaceChildren(rates, nodeElement("p", `${metrics.hits} correct · ${metrics.n} eligible public-receipt forecasts`), byPlayer);
+  if (!changed("accuracy", [mode, live?.round_id, live?.scorecard])) return;
+  renderScorecard(el("accuracy"), mode === "live" ? live : null, (id) => navigate(id));
 }
 
 function graph() {
@@ -557,7 +556,7 @@ function render() {
   const boardState = current();
   const badge = el("feed-state");
   let state = !connected ? "Reconnecting" : live?.feedPending ? "Refreshing" : live?.result && live.result !== "*" ? "Match replay" : live?.round && live?.phase !== "off hours" ? "Public feed" : "Awaiting game";
-  if (mode === "sandbox") state = "Sandbox";
+  if (mode === "sandbox") state = sandbox.manual ? "Manual · unscored" : "Sandbox";
   badge.className = "badge " + (mode === "live" && !connected ? "error" : state === "Public feed" ? "live" : "neutral");
   text("feed-state", state);
   const result = live?.result === "1/2-1/2" ? "½–½" : live?.result;
@@ -566,6 +565,8 @@ function render() {
   text("workspace-title", mode === "sandbox" ? (sandbox.name || "Sandbox analysis") : live?.round ? `Game ${live.round} analysis` : "Match analysis");
   el("mode-live").setAttribute("aria-pressed", mode === "live");
   el("mode-sandbox").setAttribute("aria-pressed", mode === "sandbox");
+  el("manual-entry").disabled = !live?.round_id;
+  el("manual-form").hidden = mode !== "sandbox" || !sandbox.manual;
   el("annotation").setAttribute("aria-pressed", annotated);
   el("annotation-tools").hidden = !annotated;
   for (const name of ["moves", "lines", "accuracy"]) el("tab-" + name).setAttribute("aria-pressed", selectedTab === name);
@@ -611,15 +612,19 @@ function navigate(id, track = false) {
   scheduleAnalysis();
 }
 
-function sandboxFromLive(atPosition) {
-  const source = live;
-  if (!source) return false;
-  const sourceId = source.round_id || "start";
-  const nodes = Object.fromEntries(Object.entries(source.nodes).map(([id, node]) => {
+function copyPublicPositions(source) {
+  return Object.fromEntries(Object.entries(source.nodes).map(([id, node]) => {
     const {analysis: _analysis, comparison: _comparison, played: _played, refreshing: _refreshing, ...position} = node;
     position.children = [...node.children];
     return [id, position];
   }));
+}
+
+function sandboxFromLive(atPosition) {
+  const source = live;
+  if (!source) return false;
+  const sourceId = source.round_id || "start";
+  const nodes = copyPublicPositions(source);
   const existing = sandbox?.scope === sourceId ? sandbox : studies.get(sourceId)?.sandbox;
   if (existing && existing.root === source.root && !Object.entries(nodes).some(([id, node]) => {
     const retained = existing.nodes[id];
@@ -645,6 +650,22 @@ function sandboxFromLive(atPosition) {
   useLiveProfiles(source);
   storeWork();
   return true;
+}
+
+function openManual() {
+  if (!live?.round_id) return;
+  const scope = "manual-" + live.round_id;
+  const savedStudy = sandbox?.scope === scope ? {sandbox, cursor: sandboxCursor} : studies.get(scope);
+  archiveStudy();
+  sandbox = savedStudy?.sandbox || {root: live.root, root_id: live.root_id, scope, manual: true, anchor: live.latest,
+    name: "Game " + live.round + " manual entry", headers: {...live.headers, Result: "*"},
+    nodes: copyPublicPositions(live), ratings: championshipRatings()};
+  sandboxCursor = savedStudy?.cursor || sandbox.anchor;
+  useLiveProfiles(live);
+  stopAnalysis();
+  switchMode("sandbox");
+  storeWork();
+  showNotice("Manual moves are saved locally. The public feed and its official scores continue independently.");
 }
 
 function useLiveProfiles(source) {
@@ -836,11 +857,12 @@ async function readLive() {
 function applyPrefs() {
   document.documentElement.dataset.theme = prefs.theme;
   document.documentElement.dataset.palette = prefs.palette;
+  document.documentElement.dataset.pieces = prefs.pieces;
   document.querySelector('meta[name="theme-color"]').content = prefs.theme === "light" ? "#eff1f3" : "#111319";
   document.documentElement.style.setProperty("--board-scale", prefs.size / 100);
   text("theme", prefs.theme === "dark" ? "☼" : "☾");
   for (const [id, key] of Object.entries({"policy": "policy", "suggestions": "suggestions", "budget": "budget",
-    "line-count": "lines", "white-profile": "white", "black-profile": "black", "palette": "palette", "board-size": "size"})) {
+    "line-count": "lines", "white-profile": "white", "black-profile": "black", "palette": "palette", "piece-style": "pieces", "board-size": "size"})) {
     el(id).value = prefs[key];
   }
   el("auto-analyze").checked = prefs.automatic;
@@ -862,6 +884,11 @@ function previous() { const node = current(); if (node?.parent != null) navigate
 function next() { const node = current(); if (node && nextNode(node)) navigate(nextNode(node)); }
 function toggleNotes() { annotated = !annotated; render(); }
 function toggleFlip() { prefs.flip = !prefs.flip; applyPrefs(); renderBoard(); }
+function toggleFocus() {
+  focusBoard = !focusBoard;
+  el("workspace").classList.toggle("focus-board", focusBoard);
+  el("focus-board").setAttribute("aria-pressed", focusBoard);
+}
 
 function localDownload(content, kind) {
   const url = URL.createObjectURL(new Blob([content], {type: "text/plain;charset=utf-8"}));
@@ -886,6 +913,8 @@ for (const [id, callback] of Object.entries({
   "mode-live": () => switchMode("live"), "mode-sandbox": () => switchMode("sandbox"),
   first: () => navigate(study()?.root_id), prev: previous, next, last: latest,
   "go-live": goLive,
+  "manual-entry": openManual, "focus-board": toggleFocus,
+  "player-analysis": () => openPlayerAnalysis(el("player-dialog")),
   reset: () => navigate(mode === "live" ? live?.latest : sandbox?.anchor, mode === "live"),
   flip: toggleFlip, annotation: toggleNotes, "clear-notes": () => { notes[keyFor()] = []; storeWork(); renderBoard(); },
   "analyze-now": () => scheduleAnalysis(true), "open-settings": () => el("settings-dialog").showModal(),
@@ -925,6 +954,26 @@ for (const [id, callback] of Object.entries({
   },
 })) el(id).addEventListener("click", callback);
 
+el("manual-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (mode !== "sandbox" || !sandbox.manual || !current()) return;
+  const field = el("manual-move"), formButton = el("manual-submit"), start = boardKey(current());
+  const notation = field.value.trim();
+  if (!notation || formButton.disabled) return;
+  formButton.disabled = true;
+  try {
+    const {uci} = await post("/api/parse-move", {root: sandbox.root, moves: lineTo(current()), notation});
+    if (mode === "sandbox" && current() && boardKey(current()) === start) {
+      field.value = "";
+      await addLine([uci]);
+    }
+  } catch (error) {
+    showNotice(error.message);
+  } finally {
+    formButton.disabled = false;
+  }
+});
+
 for (const id of ["explore-model", "explore-engine"]) {
   const pick = el(id);
   pick.addEventListener("click", () => addLine([pick.dataset.uci]));
@@ -947,7 +996,7 @@ el("promotion-dialog").addEventListener("close", () => {
 for (const [id, key, numeric, refresh] of [
   ["policy", "policy", false, false], ["suggestions", "suggestions", true, false], ["budget", "budget", true, true],
   ["line-count", "lines", true, true], ["white-profile", "white", false, true], ["black-profile", "black", false, true],
-  ["palette", "palette", false, false], ["board-size", "size", true, false],
+  ["palette", "palette", false, false], ["piece-style", "pieces", false, false], ["board-size", "size", true, false],
 ]) {
   el(id).addEventListener(id === "board-size" ? "input" : "change", (event) => {
     prefs[key] = numeric ? Number(event.target.value) : event.target.value;
@@ -1058,6 +1107,7 @@ document.addEventListener("keydown", (event) => {
   const action = event.ctrlKey ? {z: previous, y: next}[key] : {
     ArrowLeft: previous, ArrowRight: next, Home: () => navigate(study()?.root_id), End: latest,
     f: toggleFlip, r: () => el("reset").click(), a: toggleNotes, l: () => switchMode("live"), s: () => switchMode("sandbox"),
+    d: toggleFocus,
     "?": () => el("help-dialog").showModal(),
   }[key];
   if (action) { event.preventDefault(); action(); }

@@ -41,6 +41,15 @@ def test_legal_moves_special_moves_and_branch_identity():
     assert castle["move"]["san"] == "O-O"
 
 
+def test_manual_notation_uses_current_legal_position():
+    opening = {"root": chess.STARTING_FEN, "moves": []}
+    assert http.parse_notation({**opening, "notation": "Nf3"}) == {"uci": "g1f3"}
+    assert http.parse_notation({**opening, "moves": ["e2e4"], "notation": "c5"}) == {"uci": "c7c5"}
+    for notation in ("e5", "--"):
+        with pytest.raises(ValueError):
+            http.parse_notation({**opening, "notation": notation})
+
+
 def test_position_key_includes_the_actual_move_history():
     moves = ["g1f3", "g8f6", "b1c3", "b8c6"]
     first = studio.replay(chess.STARTING_FEN, moves)

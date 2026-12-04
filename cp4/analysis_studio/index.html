@@ -27,6 +27,7 @@
           <button id="mode-live" aria-pressed="true">Live game</button><button id="mode-sandbox" aria-pressed="false">Sandbox</button>
         </div>
         <button id="open-file" class="quiet" title="Open, import, or export a study">Study files</button>
+        <button id="focus-board" class="quiet" aria-pressed="false" title="Distraction-free board (D)">Focus</button>
       </div>
     </div>
     <p id="notice" class="notice" role="status" hidden></p>
@@ -64,7 +65,7 @@
               <button class="icon" id="next" title="Next position or redo (Right arrow)" aria-label="Next position or redo">›</button>
               <button class="icon" id="last" title="Latest position (End)" aria-label="Latest position">⏭</button>
             </div>
-            <div class="position-controls"><span id="board-position" class="position-label">Position loading</span><button class="quiet follow-button" id="go-live">Latest</button></div>
+            <div class="position-controls"><span id="board-position" class="position-label">Position loading</span><button class="quiet follow-button" id="go-live" title="Return to the latest verified public position">Latest</button></div>
             <div class="navigation" aria-label="Board tools">
               <button class="icon" id="reset" title="Reset to analysis starting position (R)" aria-label="Reset position">⟲</button>
               <button class="icon" id="flip" title="Flip board (F)" aria-label="Flip board">⇅</button>
@@ -72,7 +73,8 @@
             </div>
           </div>
           <div class="layers" aria-label="Board overlays">
-            <label class="model-key"><input type="checkbox" id="layer-model" checked><i></i> Model</label>
+            <label class="model-key" title="Most likely human move"><input type="checkbox" id="layer-model" checked><i></i> Model</label>
+            <label class="alternatives-key" title="Two lower-ranked human moves"><input type="checkbox" id="layer-alternatives"><i></i> Alternatives</label>
             <label class="engine-key"><input type="checkbox" id="layer-engine" checked><i></i> Engine</label>
             <label class="last-key"><input type="checkbox" id="layer-last" checked><i></i> Last move</label>
             <label class="annotation-key"><input type="checkbox" id="layer-notes" checked><i></i> Notes</label>
@@ -93,13 +95,17 @@
       <aside class="analysis-rail" aria-label="Predictions and moves">
         <section class="panel forecast-panel" aria-labelledby="forecast-title">
           <header class="panel-heading"><div><h2 id="forecast-title">Next move</h2><p id="analysis-context">Loading the selected position…</p></div><button class="quiet" id="analyze-now" hidden>Analyze</button></header>
+          <form id="manual-form" class="manual-form" hidden>
+            <label for="manual-move">Manual move <input id="manual-move" autocomplete="off" spellcheck="false" placeholder="e4 or Nf3" maxlength="12"></label>
+            <button id="manual-submit" class="quiet">Play</button>
+          </form>
           <p id="analysis-progress" class="analysis-progress" aria-live="polite"></p>
           <div class="picks">
             <button type="button" id="explore-model" class="pick model-pick" disabled><span class="pick-label"><i></i> Model predicts</span><strong id="model-san">—</strong><span class="pick-detail" id="model-pct">Awaiting forecast</span></button>
             <button type="button" id="explore-engine" class="pick engine-pick" disabled><span class="pick-label"><i></i> Stockfish recommends</span><strong id="engine-san">—</strong><span class="pick-detail" id="engine-cp">Awaiting evaluation</span></button>
           </div>
           <div id="contrast" class="comparison" hidden></div>
-          <div class="table-label"><span id="rank-label">Ranked predictions</span><span>Probability</span><span>Eval</span></div>
+          <div class="table-label"><span id="rank-label">Ranked predictions</span><span>Probability</span><span title="Stockfish evaluation after the move">Eval</span></div>
           <div id="predictions" class="predictions"></div>
           <p class="empty" id="predictions-empty">No forecast for the selected position.</p>
         </section>
@@ -114,7 +120,11 @@
         </section>
       </aside>
     </div>
-    <footer><span>Local spectator analysis</span><a href="http://127.0.0.1:8767/">Championship status</a></footer>
+    <footer><span>Local spectator analysis</span><div class="footer-actions">
+      <button id="manual-entry" class="quiet" title="Continue from the last verified position when the feed is unavailable" disabled>Manual entry</button>
+      <button id="player-analysis" class="quiet">Player analysis</button>
+      <a href="http://127.0.0.1:8767/">Championship status</a>
+    </div></footer>
   </main>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog" class="dialog-header"><h2 id="settings-title">Analysis settings</h2><button class="icon" aria-label="Close settings">×</button></form>
@@ -126,9 +136,15 @@
       <label>White forecast profile<select id="white-profile"><option value="gukesh">Gukesh</option><option value="sindarov">Sindarov</option></select></label>
       <label>Black forecast profile<select id="black-profile"><option value="sindarov">Sindarov</option><option value="gukesh">Gukesh</option></select></label>
       <label>Board palette<select id="palette"><option value="walnut">Walnut</option><option value="slate">Slate</option><option value="sage">Sage</option></select></label>
+      <label>Piece style<select id="piece-style"><option value="etched">Etched</option><option value="solid">Solid</option></select></label>
       <label>Board size<input type="range" id="board-size" min="65" max="100" value="100"></label>
     </div>
     <div class="settings-checks"><label><input type="checkbox" id="auto-analyze" checked> Analyze experimental moves automatically</label><label><input type="checkbox" id="human-model" checked> Run the human-move model in Sandbox</label><label><input type="checkbox" id="coordinates" checked> Show board coordinates</label></div>
+  </dialog>
+  <dialog id="player-dialog" aria-labelledby="player-title">
+    <form method="dialog" class="dialog-header"><h2 id="player-title">Player analysis</h2><button class="icon" aria-label="Close player analysis">×</button></form>
+    <label class="type-field player-picker">Player <select id="evidence-player"><option value="gukesh">Gukesh</option><option value="sindarov">Sindarov</option></select></label>
+    <div id="player-analysis-body" aria-live="polite"></div>
   </dialog>
   <dialog id="file-dialog" aria-labelledby="file-title">
     <form method="dialog" class="dialog-header"><h2 id="file-title">PGN / FEN</h2><button class="icon" aria-label="Close position files">×</button></form>
@@ -152,7 +168,7 @@
   </dialog>
   <dialog id="help-dialog" aria-labelledby="help-title">
     <form method="dialog" class="dialog-header"><h2 id="help-title">Keyboard and board controls</h2><button class="icon" aria-label="Close shortcuts">×</button></form>
-    <dl class="shortcuts"><dt>← / →</dt><dd>Navigate positions. On the board, arrows focus squares.</dd><dt>Home / End</dt><dd>First or latest position</dd><dt>Ctrl Z / Y</dt><dd>Undo or redo a branch move</dd><dt>F</dt><dd>Flip board</dd><dt>R</dt><dd>Reset position</dd><dt>A</dt><dd>Toggle left-button annotations</dd><dt>Right-click or drag</dt><dd>Highlight a square or draw an arrow</dd><dt>L / S</dt><dd>Live game or Sandbox</dd><dt>?</dt><dd>Show shortcuts</dd></dl>
+    <dl class="shortcuts"><dt>← / →</dt><dd>Navigate positions. On the board, arrows focus squares.</dd><dt>Home / End</dt><dd>First or latest position</dd><dt>Ctrl Z / Y</dt><dd>Undo or redo a branch move</dd><dt>F</dt><dd>Flip board</dd><dt>D</dt><dd>Toggle distraction-free board</dd><dt>R</dt><dd>Reset position</dd><dt>A</dt><dd>Toggle left-button annotations</dd><dt>Right-click or drag</dt><dd>Highlight a square or draw an arrow</dd><dt>L / S</dt><dd>Live game or Sandbox</dd><dt>?</dt><dd>Show shortcuts</dd></dl>
   </dialog>
 </body>
 </html>

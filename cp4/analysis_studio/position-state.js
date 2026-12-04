@@ -76,7 +76,9 @@ export function refreshLive(previous, incoming) {
   const nodes = {};
   for (const [id, node] of Object.entries(incoming.nodes)) {
     const before = previous.nodes[id];
-    if (!before || !samePosition(previous, incoming, before, node) || !compatible(before.clocks, node.clocks)) {
+    const committed = node.comparison?.committed_at;
+    const replaced = node.comparison?.forecast_verified === false || (committed && before?.analysis?.recorded_at !== committed);
+    if (!before || replaced || !samePosition(previous, incoming, before, node) || !compatible(before.clocks, node.clocks)) {
       nodes[id] = node;
       continue;
     }

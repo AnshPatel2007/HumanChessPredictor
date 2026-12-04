@@ -59,3 +59,12 @@ test("engine results can appear before the model, with their own WDL provenance"
   assert.equal(combined.v1, analysis.v1);
   assert.equal(combined.wdl_source, "Human outcome model");
 });
+
+test("the live cache cannot restore a different forecast over a strict receipt", () => {
+  const current = snapshot();
+  current.nodes[0].comparison = {committed_at: "2026-12-03T16:00:01Z", forecast_verified: true};
+  delete current.nodes[0].analysis;
+  assert.equal(refreshLive(snapshot(), current).nodes[0].analysis, undefined);
+  current.nodes[0].comparison = {committed_at: analysis.recorded_at, forecast_verified: true};
+  assert.equal(refreshLive(snapshot(), current).nodes[0].analysis.v1[0].uci, "e2e4");
+});

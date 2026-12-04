@@ -24,7 +24,8 @@ from scripts.v4_studio_engine import Analyzer, Busy
 ASSETS = ROOT / "cp4/analysis_studio"
 STATIC = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
           "/app.js": ("app.js", "text/javascript"), "/board.js": ("board.js", "text/javascript"),
-          "/position-state.js": ("position-state.js", "text/javascript")}
+          "/position-state.js": ("position-state.js", "text/javascript"),
+          "/scorecard.js": ("scorecard.js", "text/javascript"), "/players.js": ("players.js", "text/javascript")}
 
 
 def variation(payload):
@@ -35,12 +36,23 @@ def variation(payload):
     return {"positions": [view(board, move=take_move(board, move)) for move in line]}
 
 
+def parse_notation(payload):
+    notation = payload["notation"]
+    if not isinstance(notation, str) or not 1 <= len(notation) <= 12:
+        raise ValueError("Enter a legal move in chess notation.")
+    board = replay(payload["root"], payload["moves"])
+    move = board.parse_san(notation.strip())
+    if move not in board.legal_moves or board.outcome(claim_draw=False) is not None:
+        raise ValueError("That move cannot be played from this position.")
+    return {"uci": move.uci()}
+
+
 def serve(port, live=None, engine=None, *, assets=ASSETS):
     live = live or LiveGames()
     engine = engine or Analyzer()
     operations = {"/api/move": position, "/api/import": lambda data: import_study(data["kind"], data["text"]),
                   "/api/export": lambda data: {"pgn": export_study(data)}, "/api/line": variation,
-                  "/api/quick-eval": engine.quick, "/api/analyze": engine.query}
+                  "/api/quick-eval": engine.quick, "/api/analyze": engine.query, "/api/parse-move": parse_notation}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -76,6 +88,10 @@ def serve(port, live=None, engine=None, *, assets=ASSETS):
                     if self.headers.get("If-None-Match") == etag:
                         return self.send(304, b"", etag=etag)
                     return self.send(200, raw, etag=etag)
+                if path == "/api/evidence":
+                    from scripts.v4_studio_evidence import load_evidence
+
+                    return self.send(200, load_evidence())
                 if path in STATIC:
                     name, kind = STATIC[path]
                     return self.send(200, (assets / name).read_bytes(), kind)

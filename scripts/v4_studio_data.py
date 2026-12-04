@@ -14,6 +14,8 @@ import chess.svg
 from cp4.common import guard
 from cp4.common.hashing import sha256_file, sha256_obj
 from cp4.common.paths import DATA
+from cp4.eval.v3_live import timestamp
+from cp4.features.context import material
 from scripts import v4_score_v3_live as scorer
 
 
@@ -251,6 +253,112 @@ def ready_events(path):
             yield json.loads(line)
 
 
+def prediction_time(value):
+    try:
+        return timestamp(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def verified_forecasts(journals, path, rows, claims):
+    by_session = defaultdict(dict)
+    for ply, claim in claims.items():
+        session = claim.get("session") or ""
+        moment = prediction_time(claim.get("committed_at"))
+        if moment is not None and re.fullmatch(r"live_[0-9TZ_]+", session):
+            by_session[session][ply] = moment
+    matched, contexts = {}, {}
+    for session, commits in by_session.items():
+        try:
+            events = rows if session == path.parent.name else list(ready_events(journals / session / "events.jsonl"))
+        except (OSError, ValueError):
+            continue
+        active = set()
+        for row in events:
+            ply = row.get("ply")
+            if ply not in commits:
+                continue
+            if row["type"] == "prediction":
+                active.discard(ply)
+                if ply not in matched and prediction_time(row.get("utc")) == commits[ply]:
+                    matched[ply] = row
+                    active.add(ply)
+            elif row["type"] == "context_forecast" and ply in active:
+                contexts.setdefault(ply, row)
+    return matched, contexts
+
+
+def scorecard_entry(board, node, claim, forecast, played):
+    legal = node["legal"]
+    if claim["played_uci"] != played:
+        return None
+    actual = board.san(board.parse_uci(played))
+    predicted = claim["predicted_uci"]
+    if predicted not in legal:
+        return None
+    entry = {**claim, "node": node["id"], "position_key": node["position_key"], "move_number": board.fullmove_number,
+             "side": node["turn"], "actual_san": actual, "predicted_san": board.san(board.parse_uci(predicted)),
+             "phase": "opening" if board.ply() < 20 else "endgame" if material(board)[0] <= 26 else "middlegame",
+             "played_probability": None, "comparison": None}
+    if forecast is None or not forecast["v1"]:
+        return entry
+    v1 = forecast["v1"]
+    rank = claim["rank"]
+    if not 1 <= rank <= len(v1) or v1[rank - 1]["uci"] != played or v1[0]["uci"] != predicted:
+        return entry
+    probability = v1[rank - 1]["probability"]
+    if not math.isclose(-math.log(max(probability, 1e-30)), claim["log_loss"], abs_tol=1e-10):
+        return entry
+    entry["played_probability"] = probability
+    dsc = forecast["dsc"]
+    engine = [line["uci"] for line in forecast["engine"][:5]]
+    if not dsc or len(engine) != min(5, len(legal)) or len(set(engine)) != len(engine):
+        return entry
+    dsc_rank = next(index for index, candidate in enumerate(dsc, 1) if candidate["uci"] == played)
+    entry["comparison"] = {
+        "v1": {"rank": rank, "log_loss": claim["log_loss"], "confidence": v1[0]["probability"]},
+        "dsc": {"rank": dsc_rank, "log_loss": -math.log(max(dsc[dsc_rank - 1]["probability"], 1e-30)),
+                "confidence": dsc[0]["probability"]},
+        "stockfish": {"rank": engine.index(played) + 1 if played in engine else None},
+    }
+    return entry
+
+
+def scorecard_metrics(rows):
+    n = len(rows)
+    hits = sum(row["rank"] == 1 for row in rows)
+    bins = [[] for _ in range(5)]
+    for row in rows:
+        if "confidence" in row:
+            bins[min(4, int(row["confidence"] * 5))].append(row)
+    reliability = [{"n": len(bucket),
+                    "confidence": sum(row["confidence"] for row in bucket) / len(bucket),
+                    "accuracy": sum(row["rank"] == 1 for row in bucket) / len(bucket)}
+                   for bucket in bins if bucket]
+    return {"n": n, "hits": hits,
+            **{f"top{k}": sum(row["rank"] is not None and row["rank"] <= k for row in rows) / n if n else None
+               for k in (1, 3, 5)},
+            "log_loss": sum(row["log_loss"] for row in rows) / n if n and "log_loss" in rows[0] else None,
+            "ece": sum(item["n"] * abs(item["accuracy"] - item["confidence"]) for item in reliability) / n
+            if reliability else None, "reliability": reliability}
+
+
+def scorecard_report(entries, evidence, moves):
+    groups = {}
+    for group in ("all", *PLAYER_NAMES, "opening", "middlegame", "endgame"):
+        selected = [entry for entry in entries if group in ("all", entry["player"], entry["phase"])]
+        matched = [entry["comparison"] for entry in selected if entry["comparison"] is not None]
+        groups[group] = {"verified": scorecard_metrics(selected), "matched": len(matched),
+                         "models": {model: scorecard_metrics([row[model] for row in matched])
+                                    for model in ("v1", "dsc", "stockfish")}}
+    counts = evidence.get("prediction_counts")
+    recorded = sum(n for label, n in counts.items() if label != "duplicate_across_runs") if counts is not None else None
+    return {"records": entries, "groups": groups, "played": moves, "recorded": recorded,
+            "classification": evidence.get("classification"),
+            "version": evidence.get("version"), "pipeline_sha256": evidence.get("pipeline_sha256"),
+            "freeze_commit": evidence.get("freeze_commit")}
+
+
 class ReadOnlyRecord:
     def artifact(self, *_args, **_kwargs):
         pass
@@ -318,7 +426,8 @@ class LiveGames:
             archived = {}
         if final in guard.FINAL_RESULTS and archived:
             saved = scorer.final_game(state["round"], ReadOnlyRecord())
-            if saved["moves"][:len(moves)] != moves or final != saved["result"]:
+            if (saved["moves"][:len(moves)] != moves or final != saved["result"]
+                    or any(saved[side] != start.get(side) for side in ("white", "black"))):
                 raise ValueError("The recorded session conflicts with the archived game.")
             moves = saved["moves"]
             if len(saved.get("clocks", [])) == len(moves):
@@ -331,27 +440,17 @@ class LiveGames:
             except (OSError, ValueError, KeyError):
                 evidence = {}
         strict = {row["ply"]: row for row in evidence.get("predictions", [])}
-        # Forecasts recorded before a restart can still have a valid public-receipt proof.
-        by_session = defaultdict(list)
-        for ply, row in strict.items():
-            if row.get("session") != path.parent.name:
-                by_session[row["session"]].append(ply)
-        for session, plies in by_session.items():
-            if not re.fullmatch(r"live_[0-9TZ_]+", session):
-                continue
-            old = self.journals / session / "events.jsonl"
-            if old.is_file():
-                for row in ready_events(old):
-                    if row.get("ply") in plies and row["type"] in {"prediction", "context_forecast"}:
-                        (prediction_rows if row["type"] == "prediction" else contexts)[row["ply"]] = row
+        verified, verified_contexts = verified_forecasts(self.journals, path, rows, strict)
+        entries = []
         nodes, game_board = {}, chess.Board()
         move, observed_clocks = None, {"white": None, "black": None}
         for ply in range(len(moves) + 1):
             name = str(ply)
             node = view(game_board, name=name, move=move, parent=str(ply - 1) if ply else None)
             node["clocks"] = observed_clocks.copy()
-            analysis = prediction_rows.get(ply, {})
-            context = contexts.get(ply, {})
+            claim = strict.get(ply)
+            analysis = (verified if claim else prediction_rows).get(ply, {})
+            context = (verified_contexts if claim else contexts).get(ply, {})
             if (analysis.get("fen") == node["fen"]
                     and analysis.get("player") == game["white" if game_board.turn else "black"]):
                 engine = lines_for(game_board, analysis["stockfish_top5"])
@@ -361,14 +460,22 @@ class LiveGames:
                                     "dsc": policy(game_board, analysis["candidates"], "dsc"),
                                     "wdl": human or (engine[0]["wdl"] if engine else None),
                                     "wdl_source": "Human outcome model" if human else "Stockfish WDL", "source": "Recorded forecast",
-                                    "active": analysis.get("active", False), "recorded_at": analysis.get("utc")}
+                                    "active": analysis.get("active", False),
+                                    "recorded_at": claim["committed_at"] if claim else analysis.get("utc")}
             if ply < len(moves):
+                if claim:
+                    entry = scorecard_entry(game_board, node, claim, node.get("analysis"), moves[ply])
+                    if entry:
+                        entries.append(entry)
+                    claim = {**claim, "forecast_verified": entry["played_probability"] is not None} if entry else None
+                    if not claim or not claim["forecast_verified"]:
+                        node.pop("analysis", None)
                 move = take_move(game_board, moves[ply])
                 node["played"] = move
                 node["children"].append(str(ply + 1))
                 if clocks.get(ply) is not None:
                     observed_clocks["white" if move["side"] == "w" else "black"] = clocks[ply]
-            node["comparison"] = strict.get(ply)
+            node["comparison"] = claim
             nodes[name] = node
         latest = str(len(moves))
         review = next((key for key, node in reversed(nodes.items()) if node.get("analysis") and node["comparison"]), latest)
@@ -379,4 +486,5 @@ class LiveGames:
                 "next_round": state.get("next_round"), "latest": latest, "review": review, "result": final, "players": players, "pipeline": pipeline,
                 "clocks": {"white": next((value for ply, value in reversed(clocks.items()) if ply % 2 == 0 and value is not None), None),
                            "black": next((value for ply, value in reversed(clocks.items()) if ply % 2 == 1 and value is not None), None)},
-                "accuracy": evidence.get("metrics", {}), "scores": list(strict.values())}
+                "accuracy": evidence.get("metrics", {}), "scores": list(strict.values()),
+                "scorecard": scorecard_report(entries, evidence, len(moves))}

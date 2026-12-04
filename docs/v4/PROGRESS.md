@@ -971,6 +971,49 @@ Analysis Studio
   A browser test held back real analysis across two legal moves and
   checked continuity of both bars and reduced-motion behavior.
 
+### Game 9 readiness, December 3
+
+- The verified round `gBI5kKDi` is scheduled for December 4 at 08:00
+  CST. Sindarov has White and leads 5–3. The local supervisor plans
+  preflight at 06:40, the V4 checkpoint cutoff at 07:15, launch at 07:25,
+  and the blackout from 07:30. [FIDE schedule](https://worldchampionship.fide.com/games)
+  · [Public round](https://lichess.org/broadcast/fide-world-chess-championship-2026/game-9/gBI5kKDi).
+- Froze `v3-live-0A` for Game 9 in `9ff10a94fbb730ace90277b69485412f19e7adc8`.
+  The verified pipeline hash is
+  `bb33b042b90ae16b7438ad12115ac8acfa21fd47c8fc322e109b5369a222eb52`.
+  The freeze is prospective and matches the last release across code,
+  weights, preprocessing, engine, repertoire inputs, data, and runtime.
+- Verified 23,099 distinct position IDs across the 20,000 S1 cheap and
+  23,099 WP-15 deep extraction passes. The saved operator intent is paused.
+  The 50,000-position admission exists, and the corresponding evaluated
+  checkpoint and G2 decision remain pending. The independent target
+  manifest has zero eligible games. Retain frozen V3 for Game 9.
+- On 5,176 matched inspected development positions, S1 MLP averaged
+  67.54% Top-1 across three seeds. Cached V1 scored 64.05%, deterministic
+  V1 64.82%, DSC 61.24%, and Stockfish 55.74%. S1 was 64.98% for Gukesh and
+  70.03% for Sindarov. Gukesh's calibration error was higher than DSC's.
+  These results support continued development. A controlled individual
+  versus shared model comparison remains open.
+- Game 8 strict scoring reproduced 21 eligible forecasts, all endgame,
+  with Top-1 counts of 6 for V1, 9 for DSC, and 7 for Stockfish. The Studio
+  scorecard now exports the exact bound policies and displays matched
+  rankings, loss and calibration, grouped by player or phase. The player
+  panel reads the existing inspected reports and attributed historical
+  classical sample. [Lichess broadcast archive](https://database.lichess.org/#broadcasts).
+- The saved held-out Game 1 replay used the same V1 weights with an older
+  wrapper. Its audit verified 76 legal plies, 75 pre-reveal predictions,
+  and one unscored skip. For the current Studio, Playwright replayed all
+  81 Game 8 plies from public prefixes, tested two genuine personalized
+  Sandbox forecasts on successive boards, and exercised the scorecard,
+  player data, board layers, 320-pixel layout, and feed recovery. Manual
+  SAN entry forks a local unscored study from the last verified position.
+  The CP4 suite passed 90 tests with two CUDA checks skipped.
+- Shortlisted practical analysis controls from Chess.com and Lichess.
+  Studio now has a distraction-free board, independently controlled
+  secondary forecast arrows, animated moves, and a piece-style setting.
+  [Chess.com analysis guide](https://support.chess.com/en/articles/8583825-how-do-i-use-the-analysis-board)
+  · [Lichess accessibility guide](https://lichess.org/page/blind-mode-tutorial).
+
 - 2026-12-03 14:01 CST. The active WP-15 worker had started before the
   controls shipped. It continued extraction after the operator's saved
   Safe Stop request at 13:42 CST. Verified the active deep-engine
